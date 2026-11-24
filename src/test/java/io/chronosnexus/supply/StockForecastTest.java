@@ -36,4 +36,15 @@ class StockForecastTest {
         var growing = new Stock("B", "food", 20, 15, 10, 10, 100);
         assertTrue(new StockForecast(growing, List.of()).shortageDay().isEmpty());
     }
+
+    @Test
+    void limitsExtraCargoWithoutDisplacingALaterReservation() {
+        var food = new Stock("A", "food", 30, 0, 10, 0, 50);
+        var forecast = new StockForecast(food, List.of(new ReservedDelivery(5, 50)));
+
+        assertEquals(20, forecast.shipmentLimit(1, 7));
+        var updated = forecast.reserve(new ReservedDelivery(1, 20));
+        assertEquals(50, updated.amountAt(5));
+        assertEquals(10, updated.shortageDay().orElseThrow());
+    }
 }
