@@ -13,7 +13,8 @@ public record Route(
         double risk,
         double capacity,
         double reliability,
-        boolean available) {
+        boolean available,
+        double delayMargin) {
     public enum Kind { STANDARD, WORMHOLE }
 
     public Route {
@@ -24,6 +25,7 @@ public record Route(
         Objects.requireNonNull(kind, "kind");
         requireNonnegative(distance, "distance");
         requireNonnegative(travelTime, "travelTime");
+        requireNonnegative(delayMargin, "delayMargin");
         requireNonnegative(fuelCost, "fuelCost");
         requireNonnegative(risk, "risk");
         requireNonnegative(capacity, "capacity");
@@ -31,6 +33,13 @@ public record Route(
         if (risk > 1 || reliability > 1) {
             throw new IllegalArgumentException("Risk and reliability must be in [0, 1]");
         }
+    }
+
+    public Route(String id, String fromId, String toId, Kind kind, double distance,
+            double travelTime, double fuelCost, double risk, double capacity,
+            double reliability, boolean available) {
+        this(id, fromId, toId, kind, distance, travelTime, fuelCost, risk, capacity,
+                reliability, available, 0);
     }
 
     private static void requireNonnegative(double value, String field) {
@@ -41,6 +50,6 @@ public record Route(
 
     Route withAvailability(boolean available) {
         return new Route(id, fromId, toId, kind, distance, travelTime, fuelCost,
-                risk, capacity, reliability, available);
+                risk, capacity, reliability, available, delayMargin);
     }
 }

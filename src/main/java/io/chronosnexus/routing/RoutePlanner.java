@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,19 +21,28 @@ public final class RoutePlanner {
     }
 
     public Optional<Itinerary> fastestRoute(String fromId, String toId) {
+        return findRoute(fromId, toId, CostProfile.FASTEST, Double.POSITIVE_INFINITY);
+    }
+
+    public Optional<Itinerary> findRoute(String fromId, String toId, CostProfile profile, double maxFuel) {
         if (graph.findLocation(fromId).isEmpty() || graph.findLocation(toId).isEmpty()) {
             throw new IllegalArgumentException("Both locations must exist");
         }
+        Objects.requireNonNull(profile, "profile");
+        if (Double.isNaN(maxFuel) || maxFuel < 0) {
+            throw new IllegalArgumentException("Fuel budget must be nonnegative");
+        }
 
-        Map<String, State> best = new HashMap<>();
+        boolean limitedFuel = Double.isFinite(maxFuel);
+        Map<String, List<State>> best = new HashMap<>();
         var queue = new PriorityQueue<>(Comparator.comparingDouble(State::cost));
-        var start = new State(fromId, 0, null, null);
-        best.put(fromId, start);
+        var start = new State(fromId, 0, 0, null, null);
+        best.put(fromId, new ArrayList<>(List.of(start)));
         queue.add(start);
 
         while (!queue.isEmpty()) {
             var current = queue.remove();
-            if (best.get(current.location()) != current) {
+            if (best.get(current.location()).stream().noneMatch(state -> state == current)) {
                 continue;
             }
             if (current.location().equals(toId)) {
@@ -43,16 +53,38 @@ public final class RoutePlanner {
                 if (!route.available()) {
                     continue;
                 }
-                double cost = current.cost() + route.travelTime();
-                var previousBest = best.get(route.toId());
-                if (previousBest == null || cost < previousBest.cost()) {
-                    var next = new State(route.toId(), cost, route, current);
-                    best.put(route.toId(), next);
+                double fuel = current.fuel() + route.fuelCost();
+                if (fuel > maxFuel) {
+                    continue;
+                }
+                double cost = current.cost() + profile.cost(route);
+                if (!Double.isFinite(cost)) {
+                    throw new ArithmeticException("Itinerary cost is too large");
+                }
+                var next = new State(route.toId(), cost, fuel, route, current);
+                var candidates = best.computeIfAbsent(route.toId(), id -> new ArrayList<>());
+                if (keep(next, candidates, limitedFuel)) {
                     queue.add(next);
                 }
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean keep(State next, List<State> candidates, boolean limitedFuel) {
+        for (State candidate : candidates) {
+            if (dominates(candidate, next, limitedFuel)) {
+                return false;
+            }
+        }
+        candidates.removeIf(candidate -> dominates(next, candidate, limitedFuel));
+        candidates.add(next);
+        return true;
+    }
+
+    // The same suffix is feasible from a state that has used no more fuel.
+    private static boolean dominates(State first, State second, boolean limitedFuel) {
+        return first.cost() <= second.cost() && (!limitedFuel || first.fuel() <= second.fuel());
     }
 
     private static Itinerary buildItinerary(State destination) {
@@ -64,6 +96,6 @@ public final class RoutePlanner {
         return new Itinerary(routes, destination.cost());
     }
 
-    private record State(String location, double cost, Route incoming, State previous) {
+    private record State(String location, double cost, double fuel, Route incoming, State previous) {
     }
 }

@@ -50,6 +50,60 @@ class RoutePlannerTest {
         assertEquals(new Itinerary(List.of(), 0), planner.fastestRoute("A", "A").orElseThrow());
     }
 
+    @Test
+    void profilesCanFavorSpeedOrFuelAndSafety() {
+        var quick = new Route("quick", "A", "B", Route.Kind.WORMHOLE, 20, 2, 8, 0.4, 500, 0.6, true);
+        var safe = new Route("safe", "A", "B", Route.Kind.STANDARD, 10, 6, 2, 0.1, 500, 0.95, true);
+        graph.addRoute(quick);
+        graph.addRoute(safe);
+        var cargo = new CostProfile(1, 1, 2, 3, 4, 0, new CostProfile.Scales(10, 2, 2));
+
+        assertEquals(List.of(quick), planner.fastestRoute("A", "B").orElseThrow().routes());
+        var result = planner.findRoute("A", "B", cargo, Double.POSITIVE_INFINITY).orElseThrow();
+        assertEquals(List.of(safe), result.routes());
+        assertEquals(6.5, result.cost(), 1e-9);
+    }
+
+    @Test
+    void keepsSlowerArrivalWhenItLeavesEnoughFuelForTheLastLeg() {
+        var quick = new Route("quick", "A", "B", Route.Kind.WORMHOLE, 10, 1, 8, 0.1, 500, 0.98, true);
+        var slow = new Route("slow", "A", "B", Route.Kind.STANDARD, 10, 4, 3, 0.1, 500, 0.98, true);
+        var last = new Route("last", "B", "C", Route.Kind.STANDARD, 10, 2, 5, 0.1, 500, 0.98, true);
+        graph.addRoute(quick);
+        graph.addRoute(slow);
+        graph.addRoute(last);
+        graph.addRoute(new Route("loop", "B", "B", Route.Kind.STANDARD, 0, 0, 0, 0, 500, 1, true));
+
+        assertEquals(List.of(quick, last), planner.fastestRoute("A", "C").orElseThrow().routes());
+        var result = planner.findRoute("A", "C", CostProfile.FASTEST, 8).orElseThrow();
+        assertEquals(List.of(slow, last), result.routes());
+        assertEquals(6, result.cost());
+        assertEquals(8, result.fuelUsed());
+        assertTrue(planner.findRoute("A", "C", CostProfile.FASTEST, 7).isEmpty());
+    }
+
+    @Test
+    void accountsForDelayMarginsWhenTheProfileRequestsThem() {
+        var uncertain = new Route("uncertain", "A", "B", Route.Kind.WORMHOLE,
+                10, 2, 3, 0.1, 500, 0.98, true, 5);
+        var steady = route("steady", "A", "B", 4, true);
+        var last = new Route("last", "B", "C", Route.Kind.STANDARD,
+                10, 3, 3, 0.1, 500, 0.98, true, 1);
+        graph.addRoute(uncertain);
+        graph.addRoute(steady);
+        graph.addRoute(last);
+        graph.setRouteAvailable("uncertain", false);
+        graph.setRouteAvailable("uncertain", true);
+        var buffered = new CostProfile(0, 1, 0, 0, 0, 1, new CostProfile.Scales(1, 1, 1));
+
+        var fastest = planner.fastestRoute("A", "C").orElseThrow();
+        assertEquals(5, fastest.expectedTravelTime());
+        assertEquals(6, fastest.delayMargin());
+        var result = planner.findRoute("A", "C", buffered, Double.POSITIVE_INFINITY).orElseThrow();
+        assertEquals(List.of(steady, last), result.routes());
+        assertEquals(8, result.cost());
+    }
+
     private static Route route(String id, String from, String to, double time, boolean available) {
         return new Route(id, from, to, Route.Kind.STANDARD, 10, time, 3, 0.1, 500, 0.98, available);
     }
