@@ -2,7 +2,7 @@
 
 Projekt universitar për dizajnin dhe analizën e algoritmeve. Simulatori i planifikuar mbulon planifikimin e rrugëve, furnizimin, caktimin e anijeve, ndërtimin e infrastrukturës dhe reagimin ndaj ngjarjeve në galaktikë.
 
-## Faza 0
+## Build, ekzekutim dhe teste
 
 Kërkesat e build-it janë JDK 17 ose më i ri dhe Maven 3.9. Nga rrënja e projektit ekzekuto:
 
@@ -13,8 +13,9 @@ java -cp target/classes io.chronosnexus.Main
 
 CLI-ja shtyp `Chronos Nexus`. Smoke test-i i JUnit verifikon daljen e CLI-së.
 
+Për të ekzekutuar vetëm testet, përdor `mvn test`.
 
-## Faza 1 · Grafi i galaktikës
+## Grafi i galaktikës
 
 `GalaxyGraph` e modelon galaktikën si multigraf të drejtuar me pesha. Nyjat përfaqësojnë planetë, koloni dhe stacione. Çdo rrugë ka ID unike, origjinë, destinacion, lloj (standard ose wormhole), distancë, kohë, kosto karburanti, rrezik, kapacitet, besueshmëri dhe status. Peshat janë jonegative. Rreziku dhe besueshmëria marrin vlera në [0, 1].
 
