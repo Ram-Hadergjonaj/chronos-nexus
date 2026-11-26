@@ -7,12 +7,30 @@ import java.util.OptionalDouble;
 
 public final class StockForecast {
     private final Stock stock;
-    private final List<ReservedDelivery> deliveries;
+    private final List<Change> changes;
+
+    public record Change(double day, double amount) {
+        public Change {
+            Stock.checkAmount(day);
+            if (!Double.isFinite(amount)) {
+                throw new IllegalArgumentException("Stock change must be finite");
+            }
+        }
+    }
 
     public StockForecast(Stock stock, List<ReservedDelivery> deliveries) {
+        this(deliveries.stream().map(delivery -> new Change(delivery.arrivalDay(), delivery.amount())).toList(),
+                stock);
+    }
+
+    public static StockForecast withChanges(Stock stock, List<Change> changes) {
+        return new StockForecast(changes, stock);
+    }
+
+    private StockForecast(List<Change> changes, Stock stock) {
         this.stock = stock;
-        this.deliveries = new ArrayList<>(deliveries);
-        this.deliveries.sort(Comparator.comparingDouble(ReservedDelivery::arrivalDay));
+        this.changes = new ArrayList<>(changes);
+        this.changes.sort(Comparator.comparingDouble(Change::day));
     }
 
     public Stock stock() {
@@ -20,13 +38,28 @@ public final class StockForecast {
     }
 
     StockForecast dispatch(double amount) {
-        return new StockForecast(stock.afterDispatch(amount), deliveries);
+        return new StockForecast(changes, stock.afterDispatch(amount));
     }
 
     StockForecast reserve(ReservedDelivery delivery) {
-        var updated = new ArrayList<>(deliveries);
-        updated.add(delivery);
-        return new StockForecast(stock, updated);
+        var updated = new ArrayList<>(changes);
+        updated.add(new Change(delivery.arrivalDay(), delivery.amount()));
+        return new StockForecast(updated, stock);
+    }
+
+    double spareThrough(double horizon) {
+        double day = 0;
+        double amount = stock.amount();
+        double minimum = amount;
+        for (Change change : changes) {
+            horizon = Math.max(horizon, change.day());
+            amount = advance(amount, change.day() - day);
+            minimum = Math.min(minimum, amount);
+            amount = clamp(amount + change.amount());
+            minimum = Math.min(minimum, amount);
+            day = change.day();
+        }
+        return Math.max(0, Math.min(minimum, advance(amount, horizon - day)) - stock.reserve());
     }
 
     double shipmentLimit(double arrival, double horizon) {
@@ -36,25 +69,25 @@ public final class StockForecast {
         double room = stock.capacity() - amount;
         double absorbed = 0;
         double needed = stock.reserve() - balance;
-        for (ReservedDelivery delivery : deliveries) {
-            if (delivery.arrivalDay() <= arrival) {
+        for (Change change : changes) {
+            if (change.day() <= arrival) {
                 continue;
             }
-            double days = delivery.arrivalDay() - day;
-            if (delivery.arrivalDay() <= horizon) {
+            double days = change.day() - day;
+            if (change.day() <= horizon) {
                 // Keep unmet demand in the balance so an empty store does not hide it.
                 balance += days * stock.dailyChange();
                 needed = Math.max(needed, stock.reserve() - balance);
-                balance = Math.min(stock.capacity(), balance + delivery.amount());
+                balance = Math.min(stock.capacity(), balance + change.amount());
+                needed = Math.max(needed, stock.reserve() - balance);
             } else if (day <= horizon) {
                 needed = Math.max(needed, stock.reserve() - balance - (horizon - day) * stock.dailyChange());
             }
             double beforeDelivery = amount + days * stock.dailyChange();
             absorbed += Math.max(0, -beforeDelivery);
-            amount = Math.min(stock.capacity(),
-                    Math.max(0, beforeDelivery) + delivery.amount());
+            amount = clamp(Math.max(0, beforeDelivery) + change.amount());
             room = Math.min(room, absorbed + stock.capacity() - amount);
-            day = delivery.arrivalDay();
+            day = change.day();
         }
         if (day <= horizon) {
             needed = Math.max(needed, stock.reserve() - balance - (horizon - day) * stock.dailyChange());
@@ -65,14 +98,13 @@ public final class StockForecast {
     public OptionalDouble shortageDay() {
         double day = 0;
         double amount = stock.amount();
-        for (ReservedDelivery delivery : deliveries) {
+        for (Change change : changes) {
             double shortage = shortageFrom(day, amount);
-            if (shortage < delivery.arrivalDay()) {
+            if (shortage < change.day()) {
                 return OptionalDouble.of(shortage);
             }
-            amount = Math.min(stock.capacity(),
-                    advance(amount, delivery.arrivalDay() - day) + delivery.amount());
-            day = delivery.arrivalDay();
+            amount = clamp(advance(amount, change.day() - day) + change.amount());
+            day = change.day();
         }
         double shortage = shortageFrom(day, amount);
         return Double.isFinite(shortage) ? OptionalDouble.of(shortage) : OptionalDouble.empty();
@@ -82,13 +114,12 @@ public final class StockForecast {
         Stock.checkAmount(day);
         double lastDay = 0;
         double amount = stock.amount();
-        for (ReservedDelivery delivery : deliveries) {
-            if (delivery.arrivalDay() > day) {
+        for (Change change : changes) {
+            if (change.day() > day) {
                 break;
             }
-            amount = Math.min(stock.capacity(),
-                    advance(amount, delivery.arrivalDay() - lastDay) + delivery.amount());
-            lastDay = delivery.arrivalDay();
+            amount = clamp(advance(amount, change.day() - lastDay) + change.amount());
+            lastDay = change.day();
         }
         return advance(amount, day - lastDay);
     }
@@ -104,6 +135,10 @@ public final class StockForecast {
     }
 
     private double advance(double amount, double days) {
-        return Math.max(0, Math.min(stock.capacity(), amount + days * stock.dailyChange()));
+        return clamp(amount + days * stock.dailyChange());
+    }
+
+    private double clamp(double amount) {
+        return Math.max(0, Math.min(stock.capacity(), amount));
     }
 }

@@ -9,6 +9,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StockForecastTest {
     @Test
+    void projectsCommittedWithdrawalsAndIncomingCargoInTimeOrder() {
+        var stock = new Stock("A", "food", 20, 0, 2, 4, 40);
+        var forecast = StockForecast.withChanges(stock, List.of(
+                new StockForecast.Change(2, 8), new StockForecast.Change(3, -12)));
+
+        assertEquals(18, forecast.amountAt(1));
+        assertEquals(10, forecast.amountAt(3));
+        assertEquals(6, forecast.shortageDay().orElseThrow());
+        assertEquals(4, forecast.spareThrough(4));
+    }
+    @Test
     void forecastsTheProfessorExample() {
         var food = new Stock("A", "food", 10_000, 300, 700, 0, 12_000);
         var forecast = new StockForecast(food, List.of());

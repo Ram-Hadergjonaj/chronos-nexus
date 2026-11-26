@@ -50,7 +50,7 @@ public final class SupplyPlanner {
                             || usedSources.contains(source)) {
                         continue;
                     }
-                    var offer = offer(entry.getValue().stock(), receiver, horizonDays);
+                    var offer = offer(entry.getValue(), receiver, horizonDays);
                     if (offer != null && (best == null || compare(offer, best) < 0)) {
                         best = offer;
                     }
@@ -69,8 +69,9 @@ public final class SupplyPlanner {
         return List.copyOf(missions);
     }
 
-    private SupplyMission offer(Stock donor, StockForecast receiver, double horizon) {
-        double spare = donor.amount() - donor.reserve() + Math.min(0, donor.dailyChange()) * horizon;
+    private SupplyMission offer(StockForecast source, StockForecast receiver, double horizon) {
+        var donor = source.stock();
+        double spare = source.spareThrough(horizon);
         if (spare <= 0) {
             return null;
         }
