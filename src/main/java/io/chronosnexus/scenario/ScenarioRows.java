@@ -1,0 +1,89 @@
+package io.chronosnexus.scenario;
+
+import java.util.List;
+
+import io.chronosnexus.graph.GalaxyGraph;
+import io.chronosnexus.scheduling.Mission;
+
+final class ScenarioRows {
+    record Row(String[] fields, int line) {
+        String type() {
+            return fields[0];
+        }
+
+        String text(int index) {
+            return fields[index];
+        }
+
+        double number(int index) {
+            double value = Double.parseDouble(text(index));
+            if (!Double.isFinite(value)) {
+                throw new IllegalArgumentException("Numbers must be finite");
+            }
+            return value;
+        }
+
+        int integer(int index) {
+            return Integer.parseInt(text(index));
+        }
+
+        long whole(int index) {
+            return Long.parseLong(text(index));
+        }
+
+        boolean flag(int index) {
+            return switch (text(index)) {
+                case "true" -> true;
+                case "false" -> false;
+                default -> throw new IllegalArgumentException("Expected true or false");
+            };
+        }
+
+        void requireFields(int count) {
+            if (fields.length != count + 1) {
+                throw new IllegalArgumentException(type() + " requires " + count + " values");
+            }
+        }
+
+        IllegalArgumentException error(RuntimeException cause) {
+            return new IllegalArgumentException("Line " + line + ": " + cause.getMessage(), cause);
+        }
+    }
+
+    static List<Row> parse(List<String> lines) {
+        var rows = new java.util.ArrayList<Row>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i).strip();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            String[] fields = line.split("\\|", -1);
+            for (int j = 0; j < fields.length; j++) {
+                fields[j] = fields[j].strip();
+                if (fields[j].isEmpty()) {
+                    throw new IllegalArgumentException("Line " + (i + 1) + ": empty value");
+                }
+            }
+            rows.add(new Row(fields, i + 1));
+        }
+        return rows;
+    }
+
+    static Mission mission(Row row, GalaxyGraph graph, int offset) {
+        row.requireFields(9 + offset);
+        requireLocation(graph, row.text(2 + offset));
+        requireLocation(graph, row.text(3 + offset));
+        return new Mission(row.text(1 + offset), row.text(2 + offset), row.text(3 + offset),
+                row.text(4 + offset), row.number(5 + offset), row.number(6 + offset),
+                row.integer(7 + offset), row.integer(8 + offset), row.number(9 + offset));
+    }
+
+    static void requireLocation(GalaxyGraph graph, String id) {
+        if (graph.findLocation(id).isEmpty()) {
+            throw new IllegalArgumentException("Unknown location: " + id);
+        }
+    }
+
+    private ScenarioRows() {
+    }
+}
