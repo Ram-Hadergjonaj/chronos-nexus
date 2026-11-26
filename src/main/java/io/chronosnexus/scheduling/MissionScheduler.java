@@ -25,6 +25,11 @@ public final class MissionScheduler {
     }
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet) {
+        return schedule(missions, fleet, List.of());
+    }
+
+    public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet,
+            List<Schedule.Assignment> retained) {
         var ordered = new ArrayList<>(missions);
         ordered.sort(Comparator.comparingInt(Mission::priority).reversed()
                 .thenComparingDouble(Mission::deadline)
@@ -39,6 +44,9 @@ public final class MissionScheduler {
 
         var ids = new HashSet<String>();
         var calendar = new RouteCalendar();
+        for (var assignment : retained) {
+            calendar.reserve(assignment.delivery(), assignment.mission().cargo());
+        }
         var assigned = new ArrayList<Schedule.Assignment>();
         var deferred = new ArrayList<Schedule.Deferred>();
         for (Mission mission : ordered) {
