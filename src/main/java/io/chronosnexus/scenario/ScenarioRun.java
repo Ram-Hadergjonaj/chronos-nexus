@@ -1,0 +1,77 @@
+package io.chronosnexus.scenario;
+
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryType;
+import java.util.HashMap;
+
+import io.chronosnexus.infrastructure.ConstructionPlan;
+import io.chronosnexus.infrastructure.ConstructionPlanner;
+import io.chronosnexus.routing.CostProfile;
+import io.chronosnexus.routing.RoutePlanner;
+import io.chronosnexus.scheduling.MissionScheduler;
+import io.chronosnexus.simulation.Simulation;
+import io.chronosnexus.simulation.SimulationResult;
+import io.chronosnexus.supply.SupplyPlanner;
+
+record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
+        ResourceReport resources, RoutePlanner.SearchStats search, double score, double horizon,
+        double distance, double fuel, double risk, double transport, long nanos, long heapPeak) {
+    static ScenarioRun execute(Scenario scenario, Simulation.Replanning mode) {
+        long start = System.nanoTime();
+        var routes = new RoutePlanner(scenario.graph());
+        var profile = new CostProfile(0, 1, 0, 1, 1, scenario.delayFactor(), new CostProfile.Scales(1, 1, 1));
+        var simulation = new Simulation(scenario.graph(), new MissionScheduler(routes, scenario.delayFactor()),
+                new SupplyPlanner(routes, profile))
+                .run(scenario.missions(), scenario.fleet(), scenario.events(), mode);
+        var construction = new ConstructionPlanner(scenario.impactWeights())
+                .plan(scenario.facilities(), scenario.budget());
+
+        var operatingCost = new HashMap<String, Double>();
+        scenario.fleet().forEach(ship -> operatingCost.put(ship.id(), ship.operatingCost()));
+        double distance = 0;
+        double fuel = 0;
+        double risk = 0;
+        double transport = 0;
+        double horizon = scenario.supplyDays() * 24;
+        for (var event : scenario.events()) {
+            horizon = Math.max(horizon, event.hour());
+        }
+        for (var facility : construction.facilities()) {
+            horizon = Math.max(horizon, facility.constructionHours());
+        }
+        for (var plan : simulation.schedule().assignments()) {
+            horizon = Math.max(horizon, plan.arrival());
+            fuel += plan.fuelUsed();
+            double startHour = plan.departure();
+            if (!plan.repositioning().isEmpty()) {
+                startHour = plan.repositioning().get(0).departure();
+            }
+            transport += (plan.arrival() - startHour) * operatingCost.get(plan.spacecraftId());
+            for (var leg : plan.repositioning()) {
+                distance += leg.route().distance();
+                risk += leg.route().risk();
+            }
+            for (var leg : plan.delivery()) {
+                distance += leg.route().distance();
+                risk += leg.route().risk();
+            }
+        }
+        var resources = ResourceReport.project(scenario, simulation.schedule().assignments(), horizon);
+        var search = routes.searchStats();
+        var weights = scenario.scoreWeights();
+        double score = weights.survival() * resources.survival() + weights.security() * resources.security()
+                + weights.development() * construction.totalValue()
+                + weights.missions() * simulation.schedule().assignments().size()
+                - weights.transport() * transport - weights.waste() * resources.waste()
+                - weights.failures() * simulation.schedule().deferred().size() - weights.risk() * risk
+                - weights.energy() * fuel - weights.search() * search.states();
+        long heapPeak = 0;
+        for (var pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            if (pool.getType() == MemoryType.HEAP) {
+                heapPeak += pool.getPeakUsage().getUsed();
+            }
+        }
+        return new ScenarioRun(construction, simulation, resources, search, score, horizon,
+                distance, fuel, risk, transport, System.nanoTime() - start, heapPeak);
+    }
+}
