@@ -15,6 +15,17 @@ import io.chronosnexus.graph.Route;
 
 public final class RoutePlanner {
     private final GalaxyGraph graph;
+    private long expanded;
+    private long states;
+    private long routeCandidates;
+    private long pruned;
+
+    public record SearchStats(long expanded, long states, long candidates, long pruned) {
+    }
+
+    public SearchStats searchStats() {
+        return new SearchStats(expanded, states, routeCandidates, pruned);
+    }
 
     public RoutePlanner(GalaxyGraph graph) {
         this.graph = Objects.requireNonNull(graph);
@@ -50,6 +61,7 @@ public final class RoutePlanner {
 
         while (!queue.isEmpty()) {
             var current = queue.remove();
+            states++;
             if (best.get(current.location()).stream().noneMatch(state -> state == current)) {
                 continue;
             }
@@ -57,12 +69,16 @@ public final class RoutePlanner {
                 return Optional.of(buildItinerary(current));
             }
 
+            expanded++;
             for (Route route : graph.outgoingRoutes(current.location())) {
+                routeCandidates++;
                 if (!route.available() || cargo > route.capacity()) {
+                    pruned++;
                     continue;
                 }
                 double fuel = current.fuel() + route.fuelCost();
                 if (fuel > maxFuel) {
+                    pruned++;
                     continue;
                 }
                 double cost = current.cost() + profile.cost(route);
@@ -73,6 +89,8 @@ public final class RoutePlanner {
                 var candidates = best.computeIfAbsent(route.toId(), id -> new ArrayList<>());
                 if (keep(next, candidates, limitedFuel)) {
                     queue.add(next);
+                } else {
+                    pruned++;
                 }
             }
         }
