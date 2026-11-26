@@ -10,6 +10,7 @@ import io.chronosnexus.routing.Itinerary;
 
 final class RouteCalendar {
     private final Map<String, List<Reservation>> reservations = new HashMap<>();
+    private final Map<String, Double> lastArrival = new HashMap<>();
 
     List<TravelLeg> plan(Itinerary itinerary, double start, double cargo, double speed, double delayFactor) {
         var legs = new ArrayList<TravelLeg>();
@@ -30,12 +31,13 @@ final class RouteCalendar {
             if (leg.departure() < leg.arrival()) {
                 reservations.computeIfAbsent(leg.route().id(), id -> new ArrayList<>())
                         .add(new Reservation(leg.departure(), leg.arrival(), cargo));
+                lastArrival.merge(leg.route().id(), leg.arrival(), Math::max);
             }
         }
     }
 
     private double nextDeparture(String routeId, double start, double duration, double capacity, double cargo) {
-        if (cargo == 0 || duration == 0) {
+        if (cargo == 0 || duration == 0 || start >= lastArrival.getOrDefault(routeId, 0.0)) {
             return start;
         }
         var booked = reservations.getOrDefault(routeId, List.of());
