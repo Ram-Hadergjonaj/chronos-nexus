@@ -1,0 +1,68 @@
+package io.chronosnexus.scenario;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.chronosnexus.simulation.Simulation.Replanning;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ScenarioReportTest {
+    @TempDir
+    Path temp;
+
+    @Test
+    void reportsReroutingAndTheExpectedScoreFromAnExternalScenario() throws Exception {
+        Path path = temp.resolve("demo.scenario");
+        Files.writeString(path, """
+                # Route time and event time are in hours.
+                location|A|PLANET|0|0|0|100|2|1|3
+                location|B|PLANET|1|0|0|50|2|1|3
+                location|C|STATION|2|0|0
+                route|AB|A|B|WORMHOLE|1|1|1|0|20|1|true|0
+                route|AC|A|C|STANDARD|1|2|1|0.1|20|1|true|0
+                route|CB|C|B|STANDARD|1|2|1|0.2|20|1|true|0
+                stock|A|food|100|0|0|10|120
+                stock|B|food|20|0|10|0|100
+                ship|S|A|10|10|10|1|2|1|1
+                mission|food-1|A|B|food|6|10|2|1|0
+                facility|farm|B|FARM|5|4|10|0|0|0
+                route-status|1|AB|false
+                settings|5|0|1
+                score-weights|100|30|1|10|1|1|10|5|1|0
+                """);
+
+        var output = new ByteArrayOutputStream();
+        try (var out = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            ScenarioReport.write(new ScenarioReader().read(path), Replanning.LOCAL, out);
+        }
+        String report = output.toString(StandardCharsets.UTF_8);
+        for (String section : new String[] {"Civilization plan", "Spacecraft assignments",
+                "Resource allocation plan", "Mission schedule", "Route selections",
+                "Infrastructure construction decisions", "Predicted future shortages",
+                "Dynamic replanning decisions", "Civilization score", "Performance statistics"}) {
+            assertTrue(report.contains(section), section);
+        }
+        assertTrue(report.contains("AC@2.00-4.00, CB@4.00-6.00"));
+        assertTrue(report.contains("reconsidered=[food-1]"));
+        assertTrue(report.contains("resources-delivered=6.00"));
+        assertTrue(report.contains("completed-missions=1 failed-missions=0 distance=2.00 fuel=2.00"));
+        assertTrue(report.contains("score=142.5000"));
+    }
+
+    @Test
+    void identifiesTheLineWithAnUnknownLocation() throws Exception {
+        var path = temp.resolve("invalid.scenario");
+        Files.writeString(path, "# invalid stock\nstock|missing|food|1|0|0|0|10\n");
+
+        var error = assertThrows(IllegalArgumentException.class, () -> new ScenarioReader().read(path));
+        assertTrue(error.getMessage().contains("Line 2: Unknown location: missing"));
+    }
+}
