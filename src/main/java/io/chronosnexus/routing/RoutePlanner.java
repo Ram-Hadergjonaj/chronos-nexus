@@ -25,12 +25,20 @@ public final class RoutePlanner {
     }
 
     public Optional<Itinerary> findRoute(String fromId, String toId, CostProfile profile, double maxFuel) {
+        return findRoute(fromId, toId, profile, maxFuel, 0);
+    }
+
+    public Optional<Itinerary> findRoute(String fromId, String toId, CostProfile profile, double maxFuel,
+            double cargo) {
         if (graph.findLocation(fromId).isEmpty() || graph.findLocation(toId).isEmpty()) {
             throw new IllegalArgumentException("Both locations must exist");
         }
         Objects.requireNonNull(profile, "profile");
         if (Double.isNaN(maxFuel) || maxFuel < 0) {
             throw new IllegalArgumentException("Fuel budget must be nonnegative");
+        }
+        if (!Double.isFinite(cargo) || cargo < 0) {
+            throw new IllegalArgumentException("Cargo must be finite and nonnegative");
         }
 
         boolean limitedFuel = Double.isFinite(maxFuel);
@@ -50,7 +58,7 @@ public final class RoutePlanner {
             }
 
             for (Route route : graph.outgoingRoutes(current.location())) {
-                if (!route.available()) {
+                if (!route.available() || cargo > route.capacity()) {
                     continue;
                 }
                 double fuel = current.fuel() + route.fuelCost();
