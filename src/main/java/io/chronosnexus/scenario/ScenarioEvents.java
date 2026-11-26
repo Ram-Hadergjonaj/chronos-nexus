@@ -13,11 +13,13 @@ import io.chronosnexus.simulation.GalaxyEvent;
 import io.chronosnexus.supply.Stock;
 import io.chronosnexus.supply.StockForecast;
 
-record ScenarioEvents(List<GalaxyEvent> events, List<Scenario.Production> production) {
-    static ScenarioEvents build(List<Row> rows, GalaxyGraph graph, List<Spacecraft> fleet,
+final class ScenarioEvents {
+    private ScenarioEvents() {
+    }
+
+    static List<GalaxyEvent> build(List<Row> rows, GalaxyGraph graph, List<Spacecraft> fleet,
             List<Stock> stocks, double supplyDays) {
         var events = new ArrayList<GalaxyEvent>();
-        var production = new ArrayList<Scenario.Production>();
         var resources = new LinkedHashMap<String, List<Stock>>();
         for (Stock stock : stocks) {
             resources.computeIfAbsent(stock.resource(), id -> new ArrayList<>()).add(stock);
@@ -44,7 +46,6 @@ record ScenarioEvents(List<GalaxyEvent> events, List<Scenario.Production> produc
             }
         }
         timed.sort(Comparator.comparingDouble(TimedRow::hour));
-        var previousChange = new LinkedHashMap<String, Double>();
         for (TimedRow entry : timed) {
             Row row = entry.row();
             double hour = entry.hour();
@@ -71,23 +72,12 @@ record ScenarioEvents(List<GalaxyEvent> events, List<Scenario.Production> produc
                         String resource = row.text(3);
                         double rate = row.number(4);
                         var inventory = resources.getOrDefault(resource, List.of());
-                        double days = (hour - previousChange.getOrDefault(resource, 0.0)) / 24;
-                        boolean found = false;
-                        for (int i = 0; i < inventory.size(); i++) {
-                            Stock stock = inventory.get(i);
-                            boolean changed = stock.location().equals(location);
-                            found |= changed;
-                            double amount = new StockForecast(stock, List.of()).amountAt(days);
-                            inventory.set(i, new Stock(stock.location(), resource, amount,
-                                    changed ? rate : stock.production(), stock.consumption(),
-                                    stock.reserve(), stock.capacity()));
-                        }
-                        if (!found) {
-                            throw new IllegalArgumentException("Unknown stock: " + location + "/" + resource);
-                        }
-                        previousChange.put(resource, hour);
-                        production.add(new Scenario.Production(hour, location, resource, rate));
-                        events.add(new GalaxyEvent.ProductionChange(hour, resource, forecasts(inventory),
+                        Stock stock = inventory.stream().filter(item -> item.location().equals(location))
+                                .findFirst().orElseThrow(() ->
+                                        new IllegalArgumentException("Unknown stock: " + location + "/" + resource));
+                        var changed = new Stock(location, resource, stock.amount(), rate, stock.consumption(),
+                                stock.reserve(), stock.capacity());
+                        events.add(new GalaxyEvent.ProductionChange(hour, resource, forecasts(List.of(changed)),
                                 supplyDays, row.integer(5)));
                     }
                     default -> throw new IllegalArgumentException("Unknown event");
@@ -96,7 +86,7 @@ record ScenarioEvents(List<GalaxyEvent> events, List<Scenario.Production> produc
                 throw row.error(e);
             }
         }
-        return new ScenarioEvents(List.copyOf(events), List.copyOf(production));
+        return List.copyOf(events);
     }
 
     private static List<StockForecast> forecasts(List<Stock> stocks) {

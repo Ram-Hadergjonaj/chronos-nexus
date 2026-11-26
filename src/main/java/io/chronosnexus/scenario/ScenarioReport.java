@@ -64,19 +64,18 @@ public final class ScenarioReport {
     }
 
     private static void writeStatistics(ScenarioRun run, PrintStream out) {
-        var schedule = run.simulation().schedule();
         var search = run.search();
         double pruned = search.candidates() == 0 ? 0 : 100.0 * search.pruned() / search.candidates();
         double replanMs = run.simulation().changes().stream().mapToLong(change -> change.replanningNanos())
                 .average().orElse(0) / 1_000_000;
-        out.println("Performance statistics (projected outcomes)");
+        out.println("Performance statistics (simulated cargo outcomes)");
         out.printf(Locale.ROOT, "survival-estimate=%.4f resource-security=%.4f resources-delivered=%.2f "
                         + "resource-shortages=%d resource-waste=%.2f%n",
                 run.resources().survival(), run.resources().security(), run.resources().delivered(),
                 run.resources().shortages(), run.resources().waste());
         out.printf(Locale.ROOT, "completed-missions=%d failed-missions=%d distance=%.2f fuel=%.2f "
                         + "transport-cost=%.2f total-risk=%.2f%n",
-                schedule.assignments().size(), schedule.deferred().size(),
+                run.simulation().cargo().completed(), ScenarioRun.failedMissions(run.simulation()),
                 run.distance(), run.fuel(), run.transport(), run.risk());
         out.printf(Locale.ROOT, "graph-node-expansions=%d candidates-evaluated=%d states-explored=%d "
                         + "search-space-reduction=%.2f%%%n",

@@ -9,6 +9,7 @@ route|AB|A|B|WORMHOLE|1|1|1|0|20|1|true|0
 route|AC|A|C|STANDARD|1|2|1|0.1|20|1|true|0
 route|CB|C|B|STANDARD|1|2|1|0.2|20|1|true|0
 # stock | location | resource | amount | daily production | daily consumption | reserve | capacity
+# Cargo missions require stock records at both endpoints. The simulation protects the source reserve.
 stock|A|food|100|0|0|10|120
 stock|B|food|20|0|10|0|100
 # ship | id | location | cargo capacity | fuel capacity | fuel | speed | available hour | reliability | hourly cost

@@ -118,7 +118,7 @@ public final class ScenarioReader {
 
         var events = ScenarioEvents.build(eventRows, graph, fleet, stocks, supplyDays);
         return new Scenario(graph, List.copyOf(locations), List.copyOf(stocks), List.copyOf(fleet),
-                List.copyOf(missions), List.copyOf(facilities), events.events(), events.production(),
+                List.copyOf(missions), List.copyOf(facilities), events,
                 budget, impactWeights, scoreWeights, supplyDays, delayFactor);
     }
 
