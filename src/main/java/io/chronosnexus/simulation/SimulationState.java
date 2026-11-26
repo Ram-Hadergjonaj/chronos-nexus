@@ -11,6 +11,7 @@ import io.chronosnexus.scheduling.Schedule.Assignment;
 import io.chronosnexus.scheduling.Schedule.Deferred;
 import io.chronosnexus.scheduling.Spacecraft;
 import io.chronosnexus.supply.SupplyPlanner;
+import io.chronosnexus.supply.StockForecast;
 
 final class SimulationState {
     final FleetState fleet;
@@ -31,7 +32,7 @@ final class SimulationState {
         var iterator = pending.iterator();
         while (iterator.hasNext()) {
             Assignment plan = iterator.next();
-            if (plan.arrival() <= hour) {
+            if (plan.arrival() < hour || (plan.arrival() == hour && plan.departure() < hour)) {
                 fleet.complete(plan);
                 completed.add(plan);
                 iterator.remove();
@@ -66,8 +67,8 @@ final class SimulationState {
         }
     }
 
-    void replaceSupply(GalaxyEvent.ProductionChange change, SupplyPlanner supply, PlanIndex index,
-            Set<Assignment> affected, Set<String> retired, List<Mission> candidates, Set<String> ids) {
+    void retireSupply(GalaxyEvent.ProductionChange change, PlanIndex index,
+            Set<Assignment> affected, Set<String> retired) {
         for (Assignment plan : index.forResource(change.resource())) {
             if (supplyMissions.contains(plan.mission().id()) && PlanIndex.start(plan) >= change.hour()) {
                 affected.add(plan);
@@ -80,7 +81,11 @@ final class SimulationState {
                 retired.add(item.mission().id());
             }
         }
-        for (var shipment : supply.plan(change.forecasts(), change.horizonDays())) {
+    }
+
+    void proposeSupply(GalaxyEvent.ProductionChange change, SupplyPlanner supply, List<StockForecast> forecasts,
+            List<Mission> candidates, Set<String> ids) {
+        for (var shipment : supply.plan(forecasts, change.horizonDays())) {
             String id;
             do {
                 id = "supply-" + ++supplyNumber;

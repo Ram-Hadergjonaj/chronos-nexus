@@ -20,6 +20,6 @@ public record Schedule(List<Assignment> assignments, List<Deferred> deferred) {
     }
 
     public enum Reason {
-        NO_SPACECRAFT, CARGO_CAPACITY, NO_ROUTE_WITHIN_FUEL, RELIABILITY, DEADLINE, INTERRUPTED
+        NO_SPACECRAFT, CARGO_CAPACITY, NO_ROUTE_WITHIN_FUEL, RELIABILITY, DEADLINE, INVENTORY, INTERRUPTED
     }
 }

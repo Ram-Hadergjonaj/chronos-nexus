@@ -13,6 +13,7 @@ import io.chronosnexus.scheduling.Schedule;
 import io.chronosnexus.scheduling.Schedule.Assignment;
 import io.chronosnexus.scheduling.Spacecraft;
 import io.chronosnexus.supply.SupplyPlanner;
+import io.chronosnexus.supply.Stock;
 
 public final class Simulation {
     public enum Replanning { LOCAL, FULL }
@@ -29,7 +30,17 @@ public final class Simulation {
 
     public SimulationResult run(List<Mission> missions, List<Spacecraft> ships,
             List<GalaxyEvent> events, Replanning mode) {
-        var state = new SimulationState(scheduler.schedule(missions, ships), ships);
+        return simulate(missions, ships, events, mode, null, 0);
+    }
+
+    public SimulationResult run(List<Mission> missions, List<Spacecraft> ships,
+            List<GalaxyEvent> events, Replanning mode, List<Stock> stocks, double horizon) {
+        return simulate(missions, ships, events, mode, new Inventory(stocks), horizon);
+    }
+
+    private SimulationResult simulate(List<Mission> missions, List<Spacecraft> ships,
+            List<GalaxyEvent> events, Replanning mode, Inventory inventory, double horizon) {
+        var state = new SimulationState(schedule(missions, ships, List.of(), inventory), ships);
         var ordered = new ArrayList<>(events);
         ordered.sort(Comparator.comparingDouble(GalaxyEvent::hour));
         var changes = new ArrayList<SimulationResult.Change>();
@@ -40,12 +51,19 @@ public final class Simulation {
 
         for (GalaxyEvent event : ordered) {
             state.advance(event.hour());
+            if (inventory != null) {
+                inventory.advance(event.hour(), false);
+            }
+            horizon = Math.max(horizon, event.hour());
             long started = System.nanoTime();
             var index = new PlanIndex(state.pending);
             var affected = new HashSet<Assignment>();
             var retired = new HashSet<String>();
             var candidates = new ArrayList<Mission>();
             boolean retry = handle(event, state, index, affected, retired, candidates, ids);
+            if (inventory != null && event instanceof GalaxyEvent.ProductionChange change) {
+                inventory.updateProduction(change.forecasts());
+            }
             if (mode == Replanning.FULL) {
                 for (Assignment plan : state.pending) {
                     if (PlanIndex.start(plan) >= event.hour()) {
@@ -56,37 +74,80 @@ public final class Simulation {
 
             var retained = new ArrayList<Assignment>();
             var interrupted = new ArrayList<String>();
-            var changedShips = new HashSet<String>();
+            var removed = affectedPlans(state.pending, affected, inventory);
             for (Assignment plan : state.pending) {
-                if (affected.contains(plan)) {
-                    changedShips.add(plan.spacecraftId());
-                }
-                if (!changedShips.contains(plan.spacecraftId())) {
+                if (!removed.contains(plan.mission().id())) {
                     retained.add(plan);
-                } else if (PlanIndex.start(plan) < event.hour()) {
+                    continue;
+                }
+                if (inventory != null) {
+                    inventory.release(plan.mission().id());
+                }
+                if (PlanIndex.start(plan) < event.hour()) {
                     state.interrupt(plan, event);
                     interrupted.add(plan.mission().id());
                 } else if (!retired.contains(plan.mission().id())) {
                     candidates.add(plan.mission());
                 }
             }
+            if (event instanceof GalaxyEvent.ProductionChange change) {
+                var forecasts = inventory == null ? change.forecasts() : inventory.forecasts(change.resource(), event.hour());
+                state.proposeSupply(change, supply, forecasts, candidates, ids);
+            }
             state.reconsiderDeferred(event.hour(), retry || mode == Replanning.FULL, retired, candidates);
             var updated = candidates.isEmpty() ? new Schedule(List.of(), List.of())
-                    : replan(candidates, retained, state, event.hour());
+                    : replan(candidates, retained, state, event.hour(), inventory);
             state.update(retained, updated);
             changes.add(new SimulationResult.Change(event.hour(),
                     retained.stream().map(plan -> plan.mission().id()).toList(),
                     candidates.stream().map(Mission::id).toList(), interrupted,
                     updated.assignments().size(), System.nanoTime() - started));
         }
-        return new SimulationResult(state.result(), changes);
+        var result = state.result();
+        if (inventory != null) {
+            for (Assignment plan : result.assignments()) {
+                horizon = Math.max(horizon, plan.arrival());
+            }
+            inventory.advance(horizon, true);
+        }
+        return new SimulationResult(result, changes, inventory == null ? null : inventory.cargo());
+    }
+
+    private static Set<String> affectedPlans(List<Assignment> pending, Set<Assignment> affected, Inventory inventory) {
+        var removed = new HashSet<String>();
+        for (Assignment plan : affected) {
+            removed.add(plan.mission().id());
+        }
+        int before;
+        do {
+            before = removed.size();
+            var ships = new HashSet<String>();
+            for (Assignment plan : pending) {
+                if (removed.contains(plan.mission().id())) {
+                    ships.add(plan.spacecraftId());
+                }
+                if (ships.contains(plan.spacecraftId())) {
+                    removed.add(plan.mission().id());
+                }
+            }
+            if (inventory != null) {
+                removed.addAll(inventory.conflictingPlans(removed));
+            }
+        } while (before != removed.size());
+        return removed;
     }
 
     private Schedule replan(List<Mission> candidates, List<Assignment> retained,
-            SimulationState state, double hour) {
+            SimulationState state, double hour, Inventory inventory) {
         var occupied = new ArrayList<>(retained);
         occupied.addAll(state.occupied);
-        return scheduler.schedule(candidates, state.fleet.availableAfter(retained, hour), occupied);
+        return schedule(candidates, state.fleet.availableAfter(retained, hour), occupied, inventory);
+    }
+
+    private Schedule schedule(List<Mission> candidates, List<Spacecraft> fleet,
+            List<Assignment> occupied, Inventory inventory) {
+        return inventory == null ? scheduler.schedule(candidates, fleet, occupied)
+                : scheduler.schedule(candidates, fleet, occupied, inventory::canReserve, inventory::reserve);
     }
 
     private boolean handle(GalaxyEvent event, SimulationState state, PlanIndex index,
@@ -119,7 +180,7 @@ public final class Simulation {
             state.pending.stream().filter(plan -> PlanIndex.start(plan) >= event.hour()
                     && plan.mission().priority() < urgent.mission().priority()).forEach(affected::add);
         } else if (event instanceof GalaxyEvent.ProductionChange change) {
-            state.replaceSupply(change, supply, index, affected, retired, candidates, ids);
+            state.retireSupply(change, index, affected, retired);
         }
         return false;
     }

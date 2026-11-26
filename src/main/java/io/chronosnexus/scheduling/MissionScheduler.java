@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import io.chronosnexus.routing.CostProfile;
 import io.chronosnexus.routing.Itinerary;
@@ -30,6 +32,11 @@ public final class MissionScheduler {
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet,
             List<Schedule.Assignment> retained) {
+        return schedule(missions, fleet, retained, assignment -> true, assignment -> { });
+    }
+
+    public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
+            Predicate<Schedule.Assignment> canReserveCargo, Consumer<Schedule.Assignment> reserveCargo) {
         var ordered = new ArrayList<>(missions);
         ordered.sort(Comparator.comparingInt(Mission::priority).reversed()
                 .thenComparingDouble(Mission::deadline)
@@ -62,6 +69,8 @@ public final class MissionScheduler {
                     if (attempt.reason().compareTo(reason) > 0) {
                         reason = attempt.reason();
                     }
+                } else if (!canReserveCargo.test(attempt.assignment())) {
+                    reason = Reason.INVENTORY;
                 } else if (best == null || better(attempt.assignment(), ship, best, chosen)) {
                     best = attempt.assignment();
                     chosen = ship;
@@ -71,6 +80,7 @@ public final class MissionScheduler {
                 deferred.add(new Schedule.Deferred(mission, reason));
                 continue;
             }
+            reserveCargo.accept(best);
             calendar.reserve(best.delivery(), mission.cargo());
             assigned.add(best);
             ships.put(chosen.id(), afterMission(chosen, best));
