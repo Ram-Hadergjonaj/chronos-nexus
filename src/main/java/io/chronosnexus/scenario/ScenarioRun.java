@@ -56,6 +56,24 @@ record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
                 risk += leg.route().risk();
             }
         }
+        for (var interrupted : simulation.interruptions()) {
+            var plan = interrupted.assignment();
+            double startHour = plan.repositioning().isEmpty() ? plan.departure() : plan.repositioning().get(0).departure();
+            horizon = Math.max(horizon, interrupted.stoppedAt());
+            transport += (interrupted.stoppedAt() - startHour) * operatingCost.get(plan.spacecraftId());
+            var legs = new java.util.ArrayList<>(plan.repositioning());
+            legs.addAll(plan.delivery());
+            for (var leg : legs) {
+                if (leg.departure() >= interrupted.interruptedAt()) {
+                    break;
+                }
+                double fraction = leg.arrival() <= interrupted.stoppedAt() ? 1
+                        : (interrupted.stoppedAt() - leg.departure()) / (leg.arrival() - leg.departure());
+                distance += leg.route().distance() * fraction;
+                fuel += leg.route().fuelCost() * fraction;
+                risk += leg.route().risk() * fraction;
+            }
+        }
         var resources = ResourceReport.from(scenario, simulation.cargo(), construction);
         var search = routes.searchStats();
         var weights = scenario.scoreWeights();

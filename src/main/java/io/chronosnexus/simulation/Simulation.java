@@ -44,6 +44,13 @@ public final class Simulation {
         var ordered = new ArrayList<>(events);
         ordered.sort(Comparator.comparingDouble(GalaxyEvent::hour));
         var changes = new ArrayList<SimulationResult.Change>();
+        var interruptions = new ArrayList<SimulationResult.InterruptedTravel>();
+        var lossTimes = new java.util.HashMap<String, Double>();
+        for (GalaxyEvent event : ordered) {
+            if (event instanceof GalaxyEvent.ShipLoss loss) {
+                lossTimes.put(loss.shipId(), loss.hour());
+            }
+        }
         var ids = new HashSet<String>();
         for (Mission mission : missions) {
             ids.add(mission.id());
@@ -84,6 +91,15 @@ public final class Simulation {
                     inventory.release(plan.mission().id());
                 }
                 if (PlanIndex.start(plan) < event.hour()) {
+                    double stopped = event.hour();
+                    for (var leg : PlanIndex.legs(plan)) {
+                        if (leg.departure() < event.hour()) {
+                            stopped = Math.max(stopped, leg.arrival());
+                        }
+                    }
+                    stopped = Math.min(stopped, lossTimes.getOrDefault(plan.spacecraftId(), Double.POSITIVE_INFINITY));
+                    interruptions.add(new SimulationResult.InterruptedTravel(plan, event.hour(), stopped));
+                    horizon = Math.max(horizon, stopped);
                     state.interrupt(plan, event);
                     interrupted.add(plan.mission().id());
                 } else if (!retired.contains(plan.mission().id())) {
@@ -110,7 +126,7 @@ public final class Simulation {
             }
             inventory.advance(horizon, true);
         }
-        return new SimulationResult(result, changes, inventory == null ? null : inventory.cargo());
+        return new SimulationResult(result, changes, inventory == null ? null : inventory.cargo(), interruptions);
     }
 
     private static Set<String> affectedPlans(List<Assignment> pending, Set<Assignment> affected, Inventory inventory) {

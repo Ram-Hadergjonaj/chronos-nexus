@@ -139,6 +139,10 @@ class InventoryExecutionTest {
 
         assertEquals(0, result.simulation().cargo().completed());
         assertEquals(0, result.resources().delivered());
+        assertEquals(0.5, result.distance());
+        assertEquals(0.5, result.fuel());
+        assertEquals(1, result.transport());
+        assertEquals(1, ScenarioRun.failedMissions(result.simulation()));
         assertEquals(6, result.resources().waste());
         assertEquals(4, result.simulation().cargo().stocks().get(0).amount());
         assertTrue(result.simulation().schedule().deferred().stream()
