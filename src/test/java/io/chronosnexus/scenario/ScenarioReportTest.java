@@ -58,6 +58,19 @@ class ScenarioReportTest {
     }
 
     @Test
+    void facilityAddsProductionOnlyAfterCompletion() throws Exception {
+        Path path = temp.resolve("farm.scenario");
+        Files.writeString(path, """
+                location|A|PLANET|0|0|0|100|2|1|3
+                stock|A|food|0|0|0|0|100
+                facility|farm|A|FARM|5|12|24|0|0|0
+                settings|5|1|1
+                """);
+        var run = ScenarioRun.execute(new ScenarioReader().read(path), Replanning.LOCAL);
+        org.junit.jupiter.api.Assertions.assertEquals(12, run.simulation().cargo().stocks().get(0).amount());
+    }
+
+    @Test
     void identifiesTheLineWithAnUnknownLocation() throws Exception {
         var path = temp.resolve("invalid.scenario");
         Files.writeString(path, "# invalid stock\nstock|missing|food|1|0|0|0|10\n");

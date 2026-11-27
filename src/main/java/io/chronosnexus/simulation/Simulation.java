@@ -181,6 +181,7 @@ public final class Simulation {
                     && plan.mission().priority() < urgent.mission().priority()).forEach(affected::add);
         } else if (event instanceof GalaxyEvent.ProductionChange change) {
             state.retireSupply(change, index, affected, retired);
+            return true;
         }
         return false;
     }

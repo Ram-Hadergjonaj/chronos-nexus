@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 
 import io.chronosnexus.graph.Location;
+import io.chronosnexus.infrastructure.ConstructionPlan;
 import io.chronosnexus.simulation.SimulationResult.Cargo;
 import io.chronosnexus.supply.Stock;
 import io.chronosnexus.supply.StockForecast;
@@ -14,7 +15,7 @@ record ResourceReport(double delivered, double waste, long shortages,
     record Shortage(String location, String resource, double day) {
     }
 
-    static ResourceReport from(Scenario scenario, Cargo cargo) {
+    static ResourceReport from(Scenario scenario, Cargo cargo, ConstructionPlan construction) {
         var predictions = new ArrayList<Shortage>();
         for (Stock stock : scenario.stocks()) {
             new StockForecast(stock, List.of()).shortageDay().ifPresent(day ->
@@ -30,11 +31,15 @@ record ResourceReport(double delivered, double waste, long shortages,
             adequacy.merge(stock.location(), ratio, Math::min);
         }
 
+        var populationChange = new HashMap<String, Double>();
+        for (var facility : construction.facilities()) {
+            populationChange.merge(facility.location(), facility.impact().population(), Double::sum);
+        }
         double population = 0;
         double surviving = 0;
         for (Location location : scenario.locations()) {
             if (location.planetData() != null) {
-                long size = location.planetData().population();
+                double size = Math.max(0, location.planetData().population() + populationChange.getOrDefault(location.id(), 0.0));
                 population += size;
                 surviving += size * adequacy.getOrDefault(location.id(), 1.0);
             }

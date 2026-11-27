@@ -3,6 +3,8 @@ package io.chronosnexus.scenario;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HashMap;
+import io.chronosnexus.infrastructure.ConstructionPlan;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -87,6 +89,53 @@ final class ScenarioEvents {
             }
         }
         return List.copyOf(events);
+    }
+
+    static List<GalaxyEvent> withConstruction(Scenario scenario, ConstructionPlan plan) {
+        record Completion(double hour, String location, String resource, double delta) {}
+        var completions = new ArrayList<Completion>();
+        for (var facility : plan.facilities()) {
+            var local = scenario.stocks().stream().filter(s -> s.location().equals(facility.location())).toList();
+            var materials = local.stream().filter(s -> !s.resource().equalsIgnoreCase("energy")).toList();
+            for (Stock stock : local) {
+                double delta = stock.resource().equalsIgnoreCase("energy") ? facility.impact().energy()
+                        : facility.impact().resources() / materials.size();
+                if (delta != 0) {
+                    completions.add(new Completion(facility.constructionHours(), stock.location(), stock.resource(), delta));
+                }
+            }
+        }
+        completions.sort(Comparator.comparingDouble(Completion::hour));
+        var events = new ArrayList<>(scenario.events());
+        events.sort(Comparator.comparingDouble(GalaxyEvent::hour));
+        var rates = new HashMap<List<String>, Stock>();
+        for (Stock stock : scenario.stocks()) {
+            rates.put(List.of(stock.location(), stock.resource()), stock);
+        }
+        var result = new ArrayList<GalaxyEvent>();
+        int eventIndex = 0;
+        for (var completion : completions) {
+            while (eventIndex < events.size() && events.get(eventIndex).hour() <= completion.hour()) {
+                var event = events.get(eventIndex++);
+                if (event instanceof GalaxyEvent.ProductionChange change) {
+                    for (var forecast : change.forecasts()) {
+                        Stock stock = forecast.stock();
+                        rates.put(List.of(stock.location(), stock.resource()), stock);
+                    }
+                }
+                result.add(event);
+            }
+            var key = List.of(completion.location(), completion.resource());
+            Stock stock = rates.get(key);
+            var updated = new Stock(stock.location(), stock.resource(), stock.amount(),
+                    Math.max(0, stock.production() + completion.delta()), stock.consumption(),
+                    stock.reserve(), stock.capacity());
+            rates.put(key, updated);
+            result.add(new GalaxyEvent.ProductionChange(completion.hour(), stock.resource(),
+                    forecasts(List.of(updated)), scenario.supplyDays(), 0));
+        }
+        result.addAll(events.subList(eventIndex, events.size()));
+        return result;
     }
 
     private static List<StockForecast> forecasts(List<Stock> stocks) {
