@@ -76,6 +76,29 @@ class ScenarioReportTest {
     }
 
     @Test
+    void readsForwardReferencesAndKeepsRouteOrderAcrossPasses() throws Exception {
+        Path path = temp.resolve("forward.scenario");
+        Files.writeString(path, """
+                # Definitions may follow the records that use them.
+                route |second|A|B|STANDARD|1|2|1|0|20|1|true|0
+                mission|m|A|B|food|2|10|1|0|0
+                location|A|PLANET|0|0|0|10|1|1|1
+                stock|A|food|4|3|0|0|20
+                route|first|A|B|STANDARD|1|1|1|0|20|1|true|0
+                ship|s|A|4|10|10|1|0|1|1
+                stock|B|food|0|0|0|0|20
+                location | B |STATION|1|0|0
+                """);
+        var scenario = new ScenarioReader().read(path);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("second", "first"),
+                scenario.graph().outgoingRoutes("A").stream().map(route -> route.id()).toList());
+        org.junit.jupiter.api.Assertions.assertEquals(3.0,
+                scenario.locations().get(0).planetData().production().get("food"));
+        var run = ScenarioRun.execute(scenario, Replanning.LOCAL);
+        org.junit.jupiter.api.Assertions.assertEquals(2, run.resources().delivered());
+    }
+
+    @Test
     void identifiesTheLineWithAnUnknownLocation() throws Exception {
         var path = temp.resolve("invalid.scenario");
         Files.writeString(path, "# invalid stock\nstock|missing|food|1|0|0|0|10\n");

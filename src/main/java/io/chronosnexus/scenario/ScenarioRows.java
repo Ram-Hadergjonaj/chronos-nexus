@@ -1,6 +1,7 @@
 package io.chronosnexus.scenario;
 
-import java.util.List;
+import java.io.IOException;
+import java.io.LineNumberReader;
 
 import io.chronosnexus.graph.GalaxyGraph;
 import io.chronosnexus.scheduling.Mission;
@@ -64,23 +65,29 @@ final class ScenarioRows {
         }
     }
 
-    static List<Row> parse(List<String> lines) {
-        var rows = new java.util.ArrayList<Row>();
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i).strip();
+    static Row next(LineNumberReader reader, boolean definitions) throws IOException {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            line = line.strip();
             if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            int separator = line.indexOf('|');
+            String type = separator < 0 ? line : line.substring(0, separator).strip();
+            // Stocks also appear in the second pass to validate their location by line number.
+            if (definitions ? !(type.equals("stock") || type.equals("location")) : type.equals("location")) {
                 continue;
             }
             String[] fields = line.split("\\|", -1);
             for (int j = 0; j < fields.length; j++) {
                 fields[j] = fields[j].strip();
                 if (fields[j].isEmpty()) {
-                    throw new IllegalArgumentException("Line " + (i + 1) + ": empty value");
+                    throw new IllegalArgumentException("Line " + reader.getLineNumber() + ": empty value");
                 }
             }
-            rows.add(new Row(fields, i + 1));
+            return new Row(fields, reader.getLineNumber());
         }
-        return rows;
+        return null;
     }
 
     static Mission mission(Row row, GalaxyGraph graph, int offset) {

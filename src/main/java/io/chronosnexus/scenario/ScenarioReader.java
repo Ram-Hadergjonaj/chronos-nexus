@@ -1,6 +1,7 @@
 package io.chronosnexus.scenario;
 
 import java.io.IOException;
+import java.io.LineNumberReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,12 +25,17 @@ import static io.chronosnexus.scenario.ScenarioRows.requireLocation;
 
 public final class ScenarioReader {
     public Scenario read(Path path) throws IOException {
-        var rows = ScenarioRows.parse(Files.readAllLines(path));
+        var locationRows = new ArrayList<Row>();
         var stocks = new ArrayList<Stock>();
         var stocksByLocation = new LinkedHashMap<String, List<Stock>>();
         var stockKeys = new HashSet<List<String>>();
-        for (Row row : rows) {
-            if (row.type().equals("stock")) {
+        try (var reader = new LineNumberReader(Files.newBufferedReader(path))) {
+            Row row;
+            while ((row = ScenarioRows.next(reader, true)) != null) {
+                if (row.type().equals("location")) {
+                    locationRows.add(row);
+                    continue;
+                }
                 try {
                     row.requireFields(7);
                     var stock = new Stock(row.text(1), row.text(2), row.number(3), row.number(4),
@@ -47,15 +53,13 @@ public final class ScenarioReader {
 
         var graph = new GalaxyGraph();
         var locations = new ArrayList<Location>();
-        for (Row row : rows) {
-            if (row.type().equals("location")) {
-                try {
-                    var location = location(row, stocksByLocation.getOrDefault(row.text(1), List.of()));
-                    graph.addLocation(location);
-                    locations.add(location);
-                } catch (RuntimeException e) {
-                    throw row.error(e);
-                }
+        for (Row row : locationRows) {
+            try {
+                var location = location(row, stocksByLocation.getOrDefault(row.text(1), List.of()));
+                graph.addLocation(location);
+                locations.add(location);
+            } catch (RuntimeException e) {
+                throw row.error(e);
             }
         }
 
@@ -70,57 +74,59 @@ public final class ScenarioReader {
         double delayFactor = 1;
         var impactWeights = new ImpactWeights(1, 1, 1, 1);
         var scoreWeights = Scenario.ScoreWeights.DEFAULT;
-        for (Row row : rows) {
-            try {
-                switch (row.type()) {
-                    case "location" -> { }
-                    case "resource" -> {
-                        row.requireFields(2);
-                        int weight = row.integer(2);
-                        if (weight < 0 || importance.putIfAbsent(row.text(1), weight) != null) {
-                            throw new IllegalArgumentException("Invalid or duplicate resource importance");
+        try (var reader = new LineNumberReader(Files.newBufferedReader(path))) {
+            Row row;
+            while ((row = ScenarioRows.next(reader, false)) != null) {
+                try {
+                    switch (row.type()) {
+                        case "resource" -> {
+                            row.requireFields(2);
+                            int weight = row.integer(2);
+                            if (weight < 0 || importance.putIfAbsent(row.text(1), weight) != null) {
+                                throw new IllegalArgumentException("Invalid or duplicate resource importance");
+                            }
                         }
-                    }
-                    case "stock" -> requireLocation(graph, row.text(1));
-                    case "route" -> graph.addRoute(route(row));
-                    case "ship" -> {
-                        var capabilities = row.capabilitiesAfter(9);
-                        requireLocation(graph, row.text(2));
-                        fleet.add(new Spacecraft(row.text(1), row.text(2), row.number(3), row.number(4),
-                                row.number(5), row.number(6), row.number(7), row.number(8), row.number(9), capabilities));
-                    }
-                    case "mission" -> missions.add(mission(row, graph, 0));
-                    case "facility" -> {
-                        row.requireFields(9);
-                        requireLocation(graph, row.text(2));
-                        facilities.add(new Facility(row.text(1), row.text(2), Facility.Kind.valueOf(row.text(3)),
-                                row.integer(4), row.number(5), new Impact(row.number(6), row.number(7),
-                                        row.number(8), row.number(9))));
-                    }
-                    case "route-status", "ship-loss", "urgent", "production" -> eventRows.add(row);
-                    case "settings" -> {
-                        uniqueSetting(settings, row, 3);
-                        budget = row.integer(1);
-                        supplyDays = row.number(2);
-                        delayFactor = row.number(3);
-                        if (budget < 0 || supplyDays < 0 || delayFactor < 0) {
-                            throw new IllegalArgumentException("Settings must be nonnegative");
+                        case "stock" -> requireLocation(graph, row.text(1));
+                        case "route" -> graph.addRoute(route(row));
+                        case "ship" -> {
+                            var capabilities = row.capabilitiesAfter(9);
+                            requireLocation(graph, row.text(2));
+                            fleet.add(new Spacecraft(row.text(1), row.text(2), row.number(3), row.number(4),
+                                    row.number(5), row.number(6), row.number(7), row.number(8), row.number(9), capabilities));
                         }
+                        case "mission" -> missions.add(mission(row, graph, 0));
+                        case "facility" -> {
+                            row.requireFields(9);
+                            requireLocation(graph, row.text(2));
+                            facilities.add(new Facility(row.text(1), row.text(2), Facility.Kind.valueOf(row.text(3)),
+                                    row.integer(4), row.number(5), new Impact(row.number(6), row.number(7),
+                                            row.number(8), row.number(9))));
+                        }
+                        case "route-status", "ship-loss", "urgent", "production" -> eventRows.add(row);
+                        case "settings" -> {
+                            uniqueSetting(settings, row, 3);
+                            budget = row.integer(1);
+                            supplyDays = row.number(2);
+                            delayFactor = row.number(3);
+                            if (budget < 0 || supplyDays < 0 || delayFactor < 0) {
+                                throw new IllegalArgumentException("Settings must be nonnegative");
+                            }
+                        }
+                        case "impact-weights" -> {
+                            uniqueSetting(settings, row, 4);
+                            impactWeights = new ImpactWeights(row.number(1), row.number(2), row.number(3), row.number(4));
+                        }
+                        case "score-weights" -> {
+                            uniqueSetting(settings, row, 10);
+                            scoreWeights = new Scenario.ScoreWeights(row.number(1), row.number(2), row.number(3),
+                                    row.number(4), row.number(5), row.number(6), row.number(7), row.number(8),
+                                    row.number(9), row.number(10));
+                        }
+                        default -> throw new IllegalArgumentException("Unknown record: " + row.type());
                     }
-                    case "impact-weights" -> {
-                        uniqueSetting(settings, row, 4);
-                        impactWeights = new ImpactWeights(row.number(1), row.number(2), row.number(3), row.number(4));
-                    }
-                    case "score-weights" -> {
-                        uniqueSetting(settings, row, 10);
-                        scoreWeights = new Scenario.ScoreWeights(row.number(1), row.number(2), row.number(3),
-                                row.number(4), row.number(5), row.number(6), row.number(7), row.number(8),
-                                row.number(9), row.number(10));
-                    }
-                    default -> throw new IllegalArgumentException("Unknown record: " + row.type());
+                } catch (RuntimeException e) {
+                    throw row.error(e);
                 }
-            } catch (RuntimeException e) {
-                throw row.error(e);
             }
         }
 
