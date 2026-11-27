@@ -12,6 +12,12 @@ public final class GalaxyGraph {
     private final Map<String, List<String>> outgoingRouteIds = new HashMap<>();
     private final Map<String, Route> routes = new HashMap<>();
 
+    private double minimumTravelTime = Double.POSITIVE_INFINITY;
+
+    public double minimumTravelTime() {
+        return minimumTravelTime;
+    }
+
     public void addLocation(Location location) {
         if (locations.putIfAbsent(location.id(), location) != null) {
             throw new IllegalArgumentException("Duplicate location ID: " + location.id());
@@ -28,6 +34,7 @@ public final class GalaxyGraph {
             throw new IllegalArgumentException("Duplicate route ID: " + route.id());
         }
         outgoing.add(route.id());
+        minimumTravelTime = Math.min(minimumTravelTime, route.travelTime());
     }
 
     public Optional<Location> findLocation(String locationId) {

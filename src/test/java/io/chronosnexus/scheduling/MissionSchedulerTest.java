@@ -93,6 +93,43 @@ class MissionSchedulerTest {
         assertEquals(List.of(3.0, 4.0), result.assignments().stream().map(Schedule.Assignment::arrival).toList());
     }
 
+    @Test
+    void skipsAProvablyLosingShipWithoutExpandingAnotherState() {
+        addRoute("A", "B", 2, 1, 10, 0);
+        var planner = new RoutePlanner(graph);
+        var scheduler = new MissionScheduler(planner, 0);
+        var missions = List.of(mission("m", "A", "B", 1, 4));
+        var first = ship("a", "A", 4, 1, 1);
+        var second = ship("b", "A", 4, 1, 1);
+        var alone = scheduler.schedule(missions, List.of(first));
+        long states = planner.searchStats().states();
+        assertEquals(alone, scheduler.schedule(missions, List.of(first, second)));
+        assertEquals(states * 2, planner.searchStats().states());
+    }
+
+    @Test
+    void anUpdatedBoundAllowsZeroTimeRepositioningAndWinningTies() {
+        addRoute("A", "B", 4, 1, 10, 0);
+        addRoute("C", "A", 0, 1, 10, 0);
+        var first = ship("z", "A", 4, 1, 1);
+        var cheaper = new Spacecraft("y", "C", 10, 10, 4, 1, 0, 1, 0);
+        var earlierId = new Spacecraft("x", "C", 10, 10, 4, 1, 0, 1, 0);
+        var missions = List.of(mission("m", "A", "B", 1, 4));
+        var result = scheduler.schedule(missions, List.of(first, cheaper, earlierId));
+        assertEquals("x", result.assignments().get(0).spacecraftId());
+        assertEquals(4, result.assignments().get(0).arrival());
+    }
+
+    @Test
+    void fasterShipCanWinEvenWhenItBecomesAvailableLater() {
+        addRoute("A", "B", 6, 1, 10, 0);
+        var fast = new Spacecraft("z", "A", 10, 10, 4, 3, 1, 1, 1);
+        var result = scheduler.schedule(List.of(mission("m", "A", "B", 1, 8)),
+                List.of(ship("a", "A", 4, 1, 1), fast));
+        assertEquals("z", result.assignments().get(0).spacecraftId());
+        assertEquals(3, result.assignments().get(0).arrival());
+    }
+
     private void addRoute(String from, String to, double time, double fuel, double capacity, double delay) {
         for (String id : List.of(from, to)) {
             if (graph.findLocation(id).isEmpty()) {

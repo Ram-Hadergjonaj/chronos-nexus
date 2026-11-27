@@ -74,12 +74,15 @@ public final class MissionScheduler {
             Spacecraft chosen = null;
             Reason reason = Reason.NO_SPACECRAFT;
             for (Spacecraft ship : ships.values()) {
+                if (best != null && !better(routes.earliestPossibleArrival(mission, ship), ship, best, chosen)) {
+                    continue;
+                }
                 var attempt = tryMission(mission, ship, calendar, canReserveCargo, pickupHours);
                 if (attempt.assignment() == null) {
                     if (attempt.reason().compareTo(reason) > 0) {
                         reason = attempt.reason();
                     }
-                } else if (best == null || better(attempt.assignment(), ship, best, chosen)) {
+                } else if (best == null || better(attempt.assignment().arrival(), ship, best, chosen)) {
                     best = attempt.assignment();
                     chosen = ship;
                 }
@@ -120,9 +123,9 @@ public final class MissionScheduler {
         return new Attempt(null, Reason.INVENTORY);
     }
 
-    private static boolean better(Schedule.Assignment first, Spacecraft ship,
+    private static boolean better(double arrival, Spacecraft ship,
             Schedule.Assignment second, Spacecraft other) {
-        int time = Double.compare(first.arrival(), second.arrival());
+        int time = Double.compare(arrival, second.arrival());
         if (time != 0) {
             return time < 0;
         }

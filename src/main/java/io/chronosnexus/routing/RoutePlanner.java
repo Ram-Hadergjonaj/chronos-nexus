@@ -37,6 +37,18 @@ public final class RoutePlanner {
         this.graph = Objects.requireNonNull(graph);
     }
 
+    public double earliestPossibleArrival(Mission mission, Spacecraft ship) {
+        double arrival = ship.availableAt();
+        double minimumLeg = graph.minimumTravelTime() / ship.speed();
+        if (!ship.location().equals(mission.from())) {
+            arrival += minimumLeg;
+        }
+        if (!mission.from().equals(mission.to())) {
+            arrival += minimumLeg;
+        }
+        return arrival;
+    }
+
     public Optional<Itinerary> fastestRoute(String fromId, String toId) {
         return findRoute(fromId, toId, CostProfile.FASTEST, Double.POSITIVE_INFINITY);
     }
