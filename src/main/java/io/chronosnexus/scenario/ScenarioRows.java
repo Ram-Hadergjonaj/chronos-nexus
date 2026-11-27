@@ -7,16 +7,34 @@ import io.chronosnexus.graph.GalaxyGraph;
 import io.chronosnexus.scheduling.Mission;
 
 final class ScenarioRows {
-    record Row(String[] fields, int line) {
+    record Row(String source, int[] bounds, int line) {
         String type() {
-            return fields[0];
+            return text(0);
         }
 
         String text(int index) {
-            return fields[index];
+            return source.substring(bounds[2 * index], bounds[2 * index + 1]);
         }
 
         double number(int index) {
+            int start = bounds[2 * index];
+            int end = bounds[2 * index + 1];
+            // Short unsigned integers fit exactly in a double.
+            if (end - start <= 9) {
+                int number = 0;
+                int i = start;
+                while (i < end) {
+                    int digit = source.charAt(i) - '0';
+                    if (digit < 0 || digit > 9) {
+                        break;
+                    }
+                    number = number * 10 + digit;
+                    i++;
+                }
+                if (i == end) {
+                    return number;
+                }
+            }
             double value = Double.parseDouble(text(index));
             if (!Double.isFinite(value)) {
                 throw new IllegalArgumentException("Numbers must be finite");
@@ -41,7 +59,7 @@ final class ScenarioRows {
         }
 
         java.util.Set<String> capabilitiesAfter(int count) {
-            if (fields.length == count + 1) {
+            if (bounds.length / 2 == count + 1) {
                 return java.util.Set.of();
             }
             requireFields(count + 1);
@@ -55,7 +73,7 @@ final class ScenarioRows {
         }
 
         void requireFields(int count) {
-            if (fields.length != count + 1) {
+            if (bounds.length / 2 != count + 1) {
                 throw new IllegalArgumentException(type() + " requires " + count + " values");
             }
         }
@@ -78,16 +96,35 @@ final class ScenarioRows {
             if (definitions ? !(type.equals("stock") || type.equals("location")) : type.equals("location")) {
                 continue;
             }
-            String[] fields = line.split("\\|", -1);
-            for (int j = 0; j < fields.length; j++) {
-                fields[j] = fields[j].strip();
-                if (fields[j].isEmpty()) {
-                    throw new IllegalArgumentException("Line " + reader.getLineNumber() + ": empty value");
-                }
-            }
-            return new Row(fields, reader.getLineNumber());
+            return readFields(line, reader.getLineNumber());
         }
         return null;
+    }
+
+    private static Row readFields(String source, int line) {
+        int count = 1;
+        for (int i = source.indexOf('|'); i >= 0; i = source.indexOf('|', i + 1)) {
+            count++;
+        }
+        int[] bounds = new int[2 * count];
+        int start = 0;
+        for (int i = 0; i < count; i++) {
+            int separator = i == count - 1 ? source.length() : source.indexOf('|', start);
+            int end = separator;
+            while (start < end && Character.isWhitespace(source.charAt(start))) {
+                start++;
+            }
+            while (end > start && Character.isWhitespace(source.charAt(end - 1))) {
+                end--;
+            }
+            if (start == end) {
+                throw new IllegalArgumentException("Line " + line + ": empty value");
+            }
+            bounds[2 * i] = start;
+            bounds[2 * i + 1] = end;
+            start = separator + 1;
+        }
+        return new Row(source, bounds, line);
     }
 
     static Mission mission(Row row, GalaxyGraph graph, int offset) {
