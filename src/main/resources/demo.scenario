@@ -12,9 +12,10 @@ route|CB|C|B|STANDARD|1|2|1|0.2|20|1|true|0
 # Cargo missions require stock records at both endpoints. The simulation protects the source reserve.
 stock|A|food|100|0|0|10|120
 stock|B|food|20|0|10|0|100
-# ship | id | location | cargo capacity | fuel capacity | fuel | speed | available hour | reliability | hourly cost
+# Optional resource | name | nonnegative importance (default 0). Higher values take precedence in proactive allocation.
+# ship | id | location | cargo capacity | fuel capacity | fuel | speed | available hour | reliability | hourly cost | optional comma-separated capabilities
 ship|S|A|10|10|10|1|2|1|1
-# mission | id | from | to | resource | cargo | deadline | priority | importance | minimum reliability
+# mission | id | from | to | resource | cargo | deadline | priority | importance | minimum reliability | optional comma-separated required capabilities
 mission|food-1|A|B|food|6|10|2|1|0
 # facility | id | location | kind | cost | hours | resource impact | population impact | energy impact | strategic impact
 facility|farm|B|FARM|5|4|10|0|0|0
@@ -24,7 +25,7 @@ route-status|1|AB|false
 # settings | construction budget | proactive supply horizon in days (0 disables) | delay margin factor
 settings|5|0|1
 # Optional impact-weights: resources | population | energy | strategy (default 1 each)
-# Score = weighted survival + security + development + planned successes
+# Score = weighted survival + security + development + completed deliveries
 #         - transport - waste - failed missions - route risk - fuel - search states.
 # score-weights | survival | security | development | missions | transport | waste | failures | risk | energy | search
 score-weights|100|30|1|10|1|1|10|5|1|0
