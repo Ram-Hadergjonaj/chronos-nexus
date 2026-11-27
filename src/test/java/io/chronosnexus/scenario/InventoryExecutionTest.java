@@ -201,6 +201,38 @@ class InventoryExecutionTest {
         }
     }
 
+    @Test
+    void waitsForNetProductionAndHonorsTheDeadline() throws Exception {
+        String records = """
+                stock|A|food|2|36|12|2|20
+                stock|B|food|0|0|0|0|20
+                ship|S|A|10|10|10|1|0|1|1
+                mission|wait|A|B|food|6|7|1|0|0
+                """;
+        var result = run(records);
+        var plan = result.simulation().schedule().assignments().get(0);
+        assertEquals(6, plan.departure());
+        assertEquals(7, plan.arrival());
+        assertEquals(6, result.resources().delivered());
+        assertEquals(0, run(records.replace("|6|7|", "|6|6.9|")).simulation().cargo().completed());
+    }
+
+    @Test
+    void waitingPreservesAnEarlierShipsReservedLoad() throws Exception {
+        var result = run("""
+                stock|A|food|0|24|0|0|10
+                stock|B|food|0|0|0|0|20
+                ship|one|A|10|10|10|1|0|1|1
+                ship|two|A|10|10|10|1|0|1|1
+                mission|first|A|B|food|4|5|2|0|0
+                mission|second|A|B|food|3|8|1|0|0
+                """);
+        var plans = result.simulation().schedule().assignments();
+        assertEquals(4, plans.get(0).departure());
+        assertEquals(7, plans.get(1).departure());
+        assertEquals(7, result.resources().delivered());
+    }
+
     private ScenarioRun run(String records) throws Exception {
         var path = temp.resolve("inventory.scenario");
         Files.writeString(path, WORLD + records);

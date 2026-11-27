@@ -33,6 +33,12 @@ final class Inventory {
         }
     }
 
+    List<Double> pickupHours(Assignment plan) {
+        var mission = plan.mission();
+        var source = stores.get(new Key(mission.from(), mission.resource()));
+        return source == null ? List.of() : source.pickupHours(mission.cargo(), plan.departure(), mission.deadline());
+    }
+
     boolean canReserve(Assignment plan) {
         var transfer = transfer(plan);
         if (transfer == null) {

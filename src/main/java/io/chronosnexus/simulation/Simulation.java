@@ -163,7 +163,7 @@ public final class Simulation {
     private Schedule schedule(List<Mission> candidates, List<Spacecraft> fleet,
             List<Assignment> occupied, Inventory inventory) {
         return inventory == null ? scheduler.schedule(candidates, fleet, occupied)
-                : scheduler.schedule(candidates, fleet, occupied, inventory::canReserve, inventory::reserve);
+                : scheduler.schedule(candidates, fleet, occupied, inventory::canReserve, inventory::reserve, inventory::pickupHours);
     }
 
     private boolean handle(GalaxyEvent event, SimulationState state, PlanIndex index,

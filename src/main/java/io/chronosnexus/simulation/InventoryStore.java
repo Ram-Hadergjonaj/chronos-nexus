@@ -1,5 +1,6 @@
 package io.chronosnexus.simulation;
 
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -92,6 +93,40 @@ final class InventoryStore {
             currentHour = move.hour();
         }
         return null;
+    }
+
+    List<Double> pickupHours(double cargo, double after, double deadline) {
+        double required = initial.reserve() + cargo;
+        if (required > initial.capacity()) {
+            return List.of();
+        }
+        var hours = new TreeSet<Double>();
+        double time = hour;
+        double stock = amount;
+        for (Move move : pending) {
+            if (move.hour() > deadline) {
+                break;
+            }
+            addPickup(hours, time, stock, required, after, move.hour());
+            stock = clamp(clamp(balance(stock, move.hour() - time)) + move.amount());
+            time = move.hour();
+        }
+        addPickup(hours, time, stock, required, after, deadline);
+        return List.copyOf(hours);
+    }
+
+    private void addPickup(Set<Double> hours, double time, double stock, double required, double after, double end) {
+        double rate = production - initial.consumption();
+        double ready = time;
+        if (stock < required) {
+            if (rate <= 0) {
+                return;
+            }
+            ready += (required - stock) / rate * 24;
+        }
+        if (ready > after && ready <= end) {
+            hours.add(ready);
+        }
     }
 
     double waste() {

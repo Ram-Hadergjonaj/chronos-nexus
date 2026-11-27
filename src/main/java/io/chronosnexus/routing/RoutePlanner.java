@@ -118,8 +118,14 @@ public final class RoutePlanner {
 
     public Attempt missionRoute(Mission mission, Spacecraft ship, double delayFactor,
             ToDoubleBiFunction<Route, Double> loadedDeparture) {
-        var start = new Label(new Position(ship.location(), ship.location().equals(mission.from())),
-                ship.availableAt(), 0, ship.reliability(), null, null);
+        return missionRoute(mission, ship, delayFactor, loadedDeparture, 0);
+    }
+
+    public Attempt missionRoute(Mission mission, Spacecraft ship, double delayFactor,
+            ToDoubleBiFunction<Route, Double> loadedDeparture, double pickupHour) {
+        boolean startsLoaded = ship.location().equals(mission.from());
+        var start = new Label(new Position(ship.location(), startsLoaded),
+                startsLoaded ? Math.max(ship.availableAt(), pickupHour) : ship.availableAt(), 0, ship.reliability(), null, null);
         var queue = new PriorityQueue<>(Comparator.comparingDouble(Label::hour)
                 .thenComparingDouble(Label::fuel));
         var labels = new HashMap<Position, List<Label>>();
@@ -158,7 +164,8 @@ public final class RoutePlanner {
                     continue;
                 }
                 var position = new Position(route.toId(), loaded || route.toId().equals(mission.from()));
-                var next = new Label(position, arrival, fuel, current.reliability() * route.reliability(),
+                double ready = !loaded && position.loaded() ? Math.max(arrival, pickupHour) : arrival;
+                var next = new Label(position, ready, fuel, current.reliability() * route.reliability(),
                         current, new TravelLeg(route, departure, arrival));
                 var candidates = labels.computeIfAbsent(position, key -> new ArrayList<>());
                 if (candidates.stream().anyMatch(label -> label.dominates(next))) {
