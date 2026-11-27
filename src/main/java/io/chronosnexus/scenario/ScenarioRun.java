@@ -9,6 +9,7 @@ import io.chronosnexus.infrastructure.ConstructionPlanner;
 import io.chronosnexus.routing.CostProfile;
 import io.chronosnexus.routing.RoutePlanner;
 import io.chronosnexus.scheduling.MissionScheduler;
+import io.chronosnexus.simulation.GalaxyEvent;
 import io.chronosnexus.simulation.Simulation;
 import io.chronosnexus.simulation.SimulationResult;
 import io.chronosnexus.supply.SupplyPlanner;
@@ -18,6 +19,20 @@ record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
         double distance, double fuel, double risk, double transport, long nanos, long heapPeak) {
     static ScenarioRun execute(Scenario scenario, Simulation.Replanning mode) {
         long start = System.nanoTime();
+        var original = new HashMap<String, Boolean>();
+        for (var event : scenario.events()) {
+            if (event instanceof GalaxyEvent.RouteStatus change) {
+                original.computeIfAbsent(change.routeId(), id -> scenario.graph().findRoute(id).orElseThrow().available());
+            }
+        }
+        try {
+            return simulate(scenario, mode, start);
+        } finally {
+            original.forEach(scenario.graph()::setRouteAvailable);
+        }
+    }
+
+    private static ScenarioRun simulate(Scenario scenario, Simulation.Replanning mode, long start) {
         var routes = new RoutePlanner(scenario.graph());
         var profile = new CostProfile(0, 1, 0, 1, 1, scenario.delayFactor(), new CostProfile.Scales(1, 1, 1));
         var construction = new ConstructionPlanner(scenario.impactWeights())

@@ -39,6 +39,11 @@ class ScenarioReportTest {
                 score-weights|100|30|1|10|1|1|10|5|1|0
                 """);
 
+        var scenario = new ScenarioReader().read(path);
+        var first = ScenarioRun.execute(scenario, Replanning.LOCAL);
+        var repeated = ScenarioRun.execute(scenario, Replanning.LOCAL);
+        org.junit.jupiter.api.Assertions.assertEquals(first.search(), repeated.search());
+        assertTrue(scenario.graph().findRoute("AB").orElseThrow().available());
         var output = new ByteArrayOutputStream();
         try (var out = new PrintStream(output, true, StandardCharsets.UTF_8)) {
             ScenarioReport.write(new ScenarioReader().read(path), Replanning.LOCAL, out);
