@@ -89,6 +89,9 @@ public final class MissionScheduler {
     }
 
     private Attempt tryMission(Mission mission, Spacecraft ship, RouteCalendar calendar) {
+        if (!ship.capabilities().containsAll(mission.requiredCapabilities())) {
+            return new Attempt(null, Reason.CAPABILITY);
+        }
         if (mission.cargo() > ship.cargoCapacity()) {
             return new Attempt(null, Reason.CARGO_CAPACITY);
         }
@@ -111,6 +114,6 @@ public final class MissionScheduler {
         double remaining = ship.fuel() - assignment.fuelUsed();
         return new Spacecraft(ship.id(), assignment.mission().to(), ship.cargoCapacity(),
                 ship.fuelCapacity(), Math.max(0, remaining), ship.speed(), assignment.arrival(),
-                ship.reliability(), ship.operatingCost());
+                ship.reliability(), ship.operatingCost(), ship.capabilities());
     }
 }

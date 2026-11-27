@@ -39,6 +39,20 @@ final class ScenarioRows {
             };
         }
 
+        java.util.Set<String> capabilitiesAfter(int count) {
+            if (fields.length == count + 1) {
+                return java.util.Set.of();
+            }
+            requireFields(count + 1);
+            var capabilities = new java.util.HashSet<String>();
+            for (String label : text(count + 1).split(",", -1)) {
+                if (label.isBlank() || !capabilities.add(label.strip())) {
+                    throw new IllegalArgumentException("Invalid capability list");
+                }
+            }
+            return capabilities;
+        }
+
         void requireFields(int count) {
             if (fields.length != count + 1) {
                 throw new IllegalArgumentException(type() + " requires " + count + " values");
@@ -70,12 +84,12 @@ final class ScenarioRows {
     }
 
     static Mission mission(Row row, GalaxyGraph graph, int offset) {
-        row.requireFields(9 + offset);
+        var required = row.capabilitiesAfter(9 + offset);
         requireLocation(graph, row.text(2 + offset));
         requireLocation(graph, row.text(3 + offset));
         return new Mission(row.text(1 + offset), row.text(2 + offset), row.text(3 + offset),
                 row.text(4 + offset), row.number(5 + offset), row.number(6 + offset),
-                row.integer(7 + offset), row.integer(8 + offset), row.number(9 + offset));
+                row.integer(7 + offset), row.integer(8 + offset), row.number(9 + offset), required);
     }
 
     static void requireLocation(GalaxyGraph graph, String id) {

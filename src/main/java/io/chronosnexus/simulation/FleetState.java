@@ -54,6 +54,6 @@ final class FleetState {
 
     private static Spacecraft move(Spacecraft ship, String location, double hour, double fuelUsed) {
         return new Spacecraft(ship.id(), location, ship.cargoCapacity(), ship.fuelCapacity(),
-                Math.max(0, ship.fuel() - fuelUsed), ship.speed(), hour, ship.reliability(), ship.operatingCost());
+                Math.max(0, ship.fuel() - fuelUsed), ship.speed(), hour, ship.reliability(), ship.operatingCost(), ship.capabilities());
     }
 }

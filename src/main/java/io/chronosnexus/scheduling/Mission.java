@@ -2,9 +2,18 @@ package io.chronosnexus.scheduling;
 
 import io.chronosnexus.supply.SupplyMission;
 
+import java.util.Set;
+
 public record Mission(String id, String from, String to, String resource, double cargo,
+        double deadline, int priority, int importance, double minimumReliability, Set<String> requiredCapabilities) {
+    public Mission(String id, String from, String to, String resource, double cargo,
         double deadline, int priority, int importance, double minimumReliability) {
+        this(id, from, to, resource, cargo, deadline, priority, importance, minimumReliability, Set.of());
+    }
+
     public Mission {
+        requiredCapabilities = Set.copyOf(requiredCapabilities);
+        requiredCapabilities.forEach(Spacecraft::requireId);
         Spacecraft.requireId(id);
         Spacecraft.requireId(from);
         Spacecraft.requireId(to);

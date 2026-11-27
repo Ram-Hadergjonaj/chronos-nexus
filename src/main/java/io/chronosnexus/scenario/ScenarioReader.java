@@ -76,10 +76,10 @@ public final class ScenarioReader {
                     case "stock" -> requireLocation(graph, row.text(1));
                     case "route" -> graph.addRoute(route(row));
                     case "ship" -> {
-                        row.requireFields(9);
+                        var capabilities = row.capabilitiesAfter(9);
                         requireLocation(graph, row.text(2));
                         fleet.add(new Spacecraft(row.text(1), row.text(2), row.number(3), row.number(4),
-                                row.number(5), row.number(6), row.number(7), row.number(8), row.number(9)));
+                                row.number(5), row.number(6), row.number(7), row.number(8), row.number(9), capabilities));
                     }
                     case "mission" -> missions.add(mission(row, graph, 0));
                     case "facility" -> {

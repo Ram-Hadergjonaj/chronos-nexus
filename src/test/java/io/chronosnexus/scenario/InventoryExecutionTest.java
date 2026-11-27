@@ -167,6 +167,20 @@ class InventoryExecutionTest {
         assertEquals(1, ScenarioRun.failedMissions(result.simulation()));
     }
 
+    @Test
+    void urgentCargoRequiresEveryCapabilityAfterFleetProjection() throws Exception {
+        var result = run("""
+                stock|A|food|10|0|0|0|20
+                stock|B|food|0|0|0|0|20
+                ship|fast|A|10|10|10|2|0|1|1|cold
+                ship|medic|A|10|10|10|1|0|1|1|cold,medical
+                urgent|1|clinic|A|B|food|2|10|1|0|0|medical,cold
+                urgent|2|lab|A|B|food|2|10|1|0|0|laboratory
+                """);
+        assertEquals("medic", result.simulation().schedule().assignments().get(0).spacecraftId());
+        assertEquals(Reason.CAPABILITY, result.simulation().schedule().deferred().get(0).reason());
+    }
+
     private ScenarioRun run(String records) throws Exception {
         var path = temp.resolve("inventory.scenario");
         Files.writeString(path, WORLD + records);
