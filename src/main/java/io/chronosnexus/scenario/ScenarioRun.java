@@ -42,7 +42,7 @@ record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
             horizon = Math.max(horizon, facility.constructionHours());
         }
         var simulation = new Simulation(scenario.graph(), new MissionScheduler(routes, scenario.delayFactor()),
-                new SupplyPlanner(routes, profile))
+                new SupplyPlanner(routes, profile, scenario.resourceImportance()))
                 .run(scenario.missions(), scenario.fleet(), ScenarioEvents.withConstruction(scenario, construction), mode, scenario.stocks(), horizon);
 
         var operatingCost = new HashMap<String, Double>();

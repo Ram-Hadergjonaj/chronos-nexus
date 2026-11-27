@@ -91,7 +91,7 @@ final class SimulationState {
                 id = "supply-" + ++supplyNumber;
             } while (!ids.add(id));
             supplyMissions.add(id);
-            var mission = Mission.fromSupply(id, shipment, change.priority(), 0, 0);
+            var mission = Mission.fromSupply(id, shipment, change.priority(), supply.importance(shipment.resource()), 0);
             candidates.add(new Mission(id, mission.from(), mission.to(), mission.resource(), mission.cargo(),
                     change.hour() + mission.deadline(), mission.priority(), mission.importance(),
                     mission.minimumReliability()));

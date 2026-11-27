@@ -64,6 +64,7 @@ public final class ScenarioReader {
         var facilities = new ArrayList<Facility>();
         var eventRows = new ArrayList<Row>();
         var settings = new HashSet<String>();
+        var importance = new LinkedHashMap<String, Integer>();
         int budget = 0;
         double supplyDays = 0;
         double delayFactor = 1;
@@ -73,6 +74,13 @@ public final class ScenarioReader {
             try {
                 switch (row.type()) {
                     case "location" -> { }
+                    case "resource" -> {
+                        row.requireFields(2);
+                        int weight = row.integer(2);
+                        if (weight < 0 || importance.putIfAbsent(row.text(1), weight) != null) {
+                            throw new IllegalArgumentException("Invalid or duplicate resource importance");
+                        }
+                    }
                     case "stock" -> requireLocation(graph, row.text(1));
                     case "route" -> graph.addRoute(route(row));
                     case "ship" -> {
@@ -116,10 +124,10 @@ public final class ScenarioReader {
             }
         }
 
-        var events = ScenarioEvents.build(eventRows, graph, fleet, stocks, supplyDays);
+        var events = ScenarioEvents.build(eventRows, graph, fleet, stocks, supplyDays, importance);
         return new Scenario(graph, List.copyOf(locations), List.copyOf(stocks), List.copyOf(fleet),
                 List.copyOf(missions), List.copyOf(facilities), events,
-                budget, impactWeights, scoreWeights, supplyDays, delayFactor);
+                budget, impactWeights, scoreWeights, supplyDays, delayFactor, importance);
     }
 
     private static Location location(Row row, List<Stock> stocks) {

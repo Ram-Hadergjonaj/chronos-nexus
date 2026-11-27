@@ -181,6 +181,26 @@ class InventoryExecutionTest {
         assertEquals(Reason.CAPABILITY, result.simulation().schedule().deferred().get(0).reason());
     }
 
+    @Test
+    void resourceImportanceChangesWhichSupplyGetsTheOnlyShip() throws Exception {
+        String world = """
+                stock|A|food|20|0|0|0|20
+                stock|B|food|5|0|10|0|20
+                stock|A|medicine|20|0|0|0|20
+                stock|B|medicine|5|0|10|0|20
+                ship|S|A|10|10|10|1|0|1|1
+                settings|0|1|0
+                """;
+        for (String resource : java.util.List.of("medicine", "food")) {
+            var result = run(world + "resource|" + resource + "|5\n");
+            var plans = result.simulation().schedule().assignments();
+            assertEquals(1, plans.size());
+            assertEquals(resource, plans.get(0).mission().resource());
+            assertEquals(5, plans.get(0).mission().importance());
+            assertEquals(5, result.resources().delivered(), 1e-9);
+        }
+    }
+
     private ScenarioRun run(String records) throws Exception {
         var path = temp.resolve("inventory.scenario");
         Files.writeString(path, WORLD + records);

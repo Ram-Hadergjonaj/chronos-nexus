@@ -20,15 +20,18 @@ final class ScenarioEvents {
     }
 
     static List<GalaxyEvent> build(List<Row> rows, GalaxyGraph graph, List<Spacecraft> fleet,
-            List<Stock> stocks, double supplyDays) {
+            List<Stock> stocks, double supplyDays, java.util.Map<String, Integer> importance) {
         var events = new ArrayList<GalaxyEvent>();
         var resources = new LinkedHashMap<String, List<Stock>>();
         for (Stock stock : stocks) {
             resources.computeIfAbsent(stock.resource(), id -> new ArrayList<>()).add(stock);
         }
         if (supplyDays > 0) {
-            resources.forEach((resource, inventory) -> events.add(
-                    new GalaxyEvent.ProductionChange(0, resource, forecasts(inventory), supplyDays, 0)));
+            var ordered = new ArrayList<>(resources.keySet());
+            ordered.sort(Comparator.comparingInt((String resource) -> importance.getOrDefault(resource, 0)).reversed());
+            for (String resource : ordered) {
+                events.add(new GalaxyEvent.ProductionChange(0, resource, forecasts(resources.get(resource)), supplyDays, 0));
+            }
         }
 
         var ships = new HashSet<String>();

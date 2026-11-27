@@ -18,12 +18,22 @@ public final class SupplyPlanner {
     private final RoutePlanner routes;
     private final CostProfile profile;
     private final CostProfile quickest;
+    private final Map<String, Integer> resourceImportance;
 
     public SupplyPlanner(RoutePlanner routes, CostProfile profile) {
+        this(routes, profile, Map.of());
+    }
+
+    public SupplyPlanner(RoutePlanner routes, CostProfile profile, Map<String, Integer> resourceImportance) {
+        this.resourceImportance = Map.copyOf(resourceImportance);
         this.routes = Objects.requireNonNull(routes);
         this.profile = Objects.requireNonNull(profile);
         this.quickest = new CostProfile(0, 1, 0, 0, 0, profile.delayFactor(),
                 new CostProfile.Scales(1, 1, 1));
+    }
+
+    public int importance(String resource) {
+        return resourceImportance.getOrDefault(resource, 0);
     }
 
     public List<SupplyMission> plan(List<StockForecast> forecasts, double horizonDays) {
@@ -37,7 +47,8 @@ public final class SupplyPlanner {
         }
 
         var targets = new ArrayList<>(inventory.keySet());
-        targets.sort(Comparator.comparingDouble(key -> shortage(inventory.get(key))));
+        targets.sort(Comparator.comparingInt((StockKey key) -> importance(key.resource())).reversed()
+                .thenComparingDouble(key -> shortage(inventory.get(key))));
         var missions = new ArrayList<SupplyMission>();
         for (StockKey target : targets) {
             var usedSources = new HashSet<StockKey>();
