@@ -9,21 +9,21 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import io.chronosnexus.routing.CostProfile;
-import io.chronosnexus.routing.Itinerary;
+import io.chronosnexus.routing.RoutePlanner.Attempt;
 import io.chronosnexus.routing.RoutePlanner;
 
 import io.chronosnexus.scheduling.Schedule.Reason;
 
 public final class MissionScheduler {
     private final RoutePlanner routes;
-    private final CostProfile quickest;
     private final double delayFactor;
 
     public MissionScheduler(RoutePlanner routes, double delayFactor) {
         this.routes = Objects.requireNonNull(routes);
         this.delayFactor = delayFactor;
-        quickest = new CostProfile(0, 1, 0, 0, 0, delayFactor, new CostProfile.Scales(1, 1, 1));
+        if (!Double.isFinite(delayFactor) || delayFactor < 0) {
+            throw new IllegalArgumentException("Delay factor must be finite and nonnegative");
+        }
     }
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet) {
@@ -92,45 +92,9 @@ public final class MissionScheduler {
         if (mission.cargo() > ship.cargoCapacity()) {
             return new Attempt(null, Reason.CARGO_CAPACITY);
         }
-        var reposition = routes.findRoute(ship.location(), mission.from(), quickest, ship.fuel());
-        if (reposition.isEmpty()) {
-            return new Attempt(null, Reason.NO_ROUTE_WITHIN_FUEL);
-        }
-
-        Itinerary empty = reposition.orElseThrow();
-        var delivery = routes.findRoute(mission.from(), mission.to(), quickest,
-                ship.fuel() - empty.fuelUsed(), mission.cargo());
-        if (delivery.isEmpty()) {
-            return new Attempt(null, Reason.NO_ROUTE_WITHIN_FUEL);
-        }
-
-        Itinerary loaded = delivery.orElseThrow();
-        if (reliability(empty, reliability(loaded, ship.reliability())) < mission.minimumReliability()) {
-            return new Attempt(null, Reason.RELIABILITY);
-        }
-        var repositioning = calendar.plan(empty, ship.availableAt(), 0, ship.speed(), delayFactor);
-        double ready = arrivalAt(repositioning, ship.availableAt());
-        var legs = calendar.plan(loaded, ready, mission.cargo(), ship.speed(), delayFactor);
-        double arrival = arrivalAt(legs, ready);
-        if (!Double.isFinite(arrival) || arrival > mission.deadline()) {
-            return new Attempt(null, Reason.DEADLINE);
-        }
-
-        double departure = legs.isEmpty() ? ready : legs.get(0).departure();
-        var assignment = new Schedule.Assignment(mission, ship.id(), departure, arrival,
-                empty.fuelUsed() + loaded.fuelUsed(), repositioning, legs);
-        return new Attempt(assignment, null);
-    }
-
-    private static double reliability(Itinerary itinerary, double probability) {
-        for (var route : itinerary.routes()) {
-            probability *= route.reliability();
-        }
-        return probability;
-    }
-
-    private static double arrivalAt(List<TravelLeg> legs, double start) {
-        return legs.isEmpty() ? start : legs.get(legs.size() - 1).arrival();
+        return routes.missionRoute(mission, ship, delayFactor, (route, hour) -> calendar.nextDeparture(
+                route.id(), hour, (route.travelTime() + delayFactor * route.delayMargin()) / ship.speed(),
+                route.capacity(), mission.cargo()));
     }
 
     private static boolean better(Schedule.Assignment first, Spacecraft ship,
@@ -148,8 +112,5 @@ public final class MissionScheduler {
         return new Spacecraft(ship.id(), assignment.mission().to(), ship.cargoCapacity(),
                 ship.fuelCapacity(), Math.max(0, remaining), ship.speed(), assignment.arrival(),
                 ship.reliability(), ship.operatingCost());
-    }
-
-    private record Attempt(Schedule.Assignment assignment, Reason reason) {
     }
 }

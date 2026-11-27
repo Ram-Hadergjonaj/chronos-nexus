@@ -9,6 +9,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.PriorityQueue;
+import java.util.function.ToDoubleBiFunction;
+
+import io.chronosnexus.scheduling.Mission;
+import io.chronosnexus.scheduling.Schedule;
+import io.chronosnexus.scheduling.Spacecraft;
+import io.chronosnexus.scheduling.TravelLeg;
 
 import io.chronosnexus.graph.GalaxyGraph;
 import io.chronosnexus.graph.Route;
@@ -95,6 +101,88 @@ public final class RoutePlanner {
             }
         }
         return Optional.empty();
+    }
+
+    public record Attempt(Schedule.Assignment assignment, Schedule.Reason reason) {
+    }
+
+    private record Position(String location, boolean loaded) {
+    }
+
+    private record Label(Position position, double hour, double fuel, double reliability,
+            Label previous, TravelLeg leg) {
+        boolean dominates(Label other) {
+            return hour <= other.hour && fuel <= other.fuel && reliability >= other.reliability;
+        }
+    }
+
+    public Attempt missionRoute(Mission mission, Spacecraft ship, double delayFactor,
+            ToDoubleBiFunction<Route, Double> loadedDeparture) {
+        var start = new Label(new Position(ship.location(), ship.location().equals(mission.from())),
+                ship.availableAt(), 0, ship.reliability(), null, null);
+        var queue = new PriorityQueue<>(Comparator.comparingDouble(Label::hour)
+                .thenComparingDouble(Label::fuel));
+        var labels = new HashMap<Position, List<Label>>();
+        queue.add(start);
+        labels.put(start.position(), new ArrayList<>(List.of(start)));
+        var reason = Schedule.Reason.NO_ROUTE_WITHIN_FUEL;
+        while (!queue.isEmpty()) {
+            var current = queue.remove();
+            states++;
+            if (labels.get(current.position()).stream().noneMatch(label -> label == current)) {
+                continue;
+            }
+            boolean loaded = current.position().loaded();
+            if (loaded && current.position().location().equals(mission.to())) {
+                if (current.reliability() < mission.minimumReliability()) {
+                    reason = Schedule.Reason.RELIABILITY;
+                    continue;
+                }
+                if (current.hour() > mission.deadline()) {
+                    return new Attempt(null, Schedule.Reason.DEADLINE);
+                }
+                return new Attempt(assignment(mission, ship, current), null);
+            }
+            expanded++;
+            for (Route route : graph.outgoingRoutes(current.position().location())) {
+                routeCandidates++;
+                double fuel = current.fuel() + route.fuelCost();
+                if (!route.available() || fuel > ship.fuel() || (loaded && mission.cargo() > route.capacity())) {
+                    pruned++;
+                    continue;
+                }
+                double departure = loaded ? loadedDeparture.applyAsDouble(route, current.hour()) : current.hour();
+                double arrival = departure + (route.travelTime() + delayFactor * route.delayMargin()) / ship.speed();
+                if (!Double.isFinite(arrival)) {
+                    pruned++;
+                    continue;
+                }
+                var position = new Position(route.toId(), loaded || route.toId().equals(mission.from()));
+                var next = new Label(position, arrival, fuel, current.reliability() * route.reliability(),
+                        current, new TravelLeg(route, departure, arrival));
+                var candidates = labels.computeIfAbsent(position, key -> new ArrayList<>());
+                if (candidates.stream().anyMatch(label -> label.dominates(next))) {
+                    pruned++;
+                    continue;
+                }
+                candidates.removeIf(next::dominates);
+                candidates.add(next);
+                queue.add(next);
+            }
+        }
+        return new Attempt(null, reason);
+    }
+
+    private static Schedule.Assignment assignment(Mission mission, Spacecraft ship, Label end) {
+        var empty = new ArrayList<TravelLeg>();
+        var delivery = new ArrayList<TravelLeg>();
+        for (Label label = end; label.previous() != null; label = label.previous()) {
+            (label.previous().position().loaded() ? delivery : empty).add(label.leg());
+        }
+        Collections.reverse(empty);
+        Collections.reverse(delivery);
+        double departure = delivery.isEmpty() ? end.hour() : delivery.get(0).departure();
+        return new Schedule.Assignment(mission, ship.id(), departure, end.hour(), end.fuel(), empty, delivery);
     }
 
     private static boolean keep(State next, List<State> candidates, boolean limitedFuel) {

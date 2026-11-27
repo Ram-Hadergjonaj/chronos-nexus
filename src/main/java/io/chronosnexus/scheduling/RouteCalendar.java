@@ -6,22 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import io.chronosnexus.routing.Itinerary;
-
 final class RouteCalendar {
     private final Map<String, List<Reservation>> reservations = new HashMap<>();
     private final Map<String, Double> lastArrival = new HashMap<>();
-
-    List<TravelLeg> plan(Itinerary itinerary, double start, double cargo, double speed, double delayFactor) {
-        var legs = new ArrayList<TravelLeg>();
-        for (var route : itinerary.routes()) {
-            double duration = (route.travelTime() + delayFactor * route.delayMargin()) / speed;
-            double departure = nextDeparture(route.id(), start, duration, route.capacity(), cargo);
-            start = departure + duration;
-            legs.add(new TravelLeg(route, departure, start));
-        }
-        return List.copyOf(legs);
-    }
 
     void reserve(List<TravelLeg> legs, double cargo) {
         if (cargo == 0) {
@@ -36,7 +23,7 @@ final class RouteCalendar {
         }
     }
 
-    private double nextDeparture(String routeId, double start, double duration, double capacity, double cargo) {
+    double nextDeparture(String routeId, double start, double duration, double capacity, double cargo) {
         if (cargo == 0 || duration == 0 || start >= lastArrival.getOrDefault(routeId, 0.0)) {
             return start;
         }

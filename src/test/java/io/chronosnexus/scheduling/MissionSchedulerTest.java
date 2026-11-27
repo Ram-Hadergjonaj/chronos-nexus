@@ -70,6 +70,29 @@ class MissionSchedulerTest {
         assertEquals(4, result.assignments().get(0).arrival());
     }
 
+    @Test
+    void keepsSlowerRepositioningThatLeavesEnoughFuel() {
+        addRoute("C", "A", 1, 5, 10, 0);
+        addRoute("C", "X", 2, 1, 10, 0);
+        addRoute("X", "A", 2, 1, 10, 0);
+        addRoute("A", "B", 1, 3, 10, 0);
+        var result = scheduler.schedule(List.of(mission("m", "A", "B", 1, 5)),
+                List.of(ship("s", "C", 6, 1, 1)));
+        assertEquals(5, result.assignments().get(0).arrival());
+    }
+
+    @Test
+    void keepsReliableAndUncongestedAlternatives() {
+        addRoute("A", "B", 3, 1, 10, 0);
+        addRoute("A", "C", 2, 1, 10, 0);
+        addRoute("C", "B", 2, 1, 10, 0);
+        graph.addRoute(new Route("unsafe", "A", "B", Route.Kind.STANDARD, 1, 1, 1, 0, 10, 0.5, true, 0));
+        var missions = List.of(new Mission("first", "A", "B", "food", 10, 4, 2, 0, 0.9),
+                new Mission("second", "A", "B", "food", 10, 4, 1, 0, 0.9));
+        var result = scheduler.schedule(missions, List.of(ship("s", "A", 6, 1, 1), ship("t", "A", 6, 1, 1)));
+        assertEquals(List.of(3.0, 4.0), result.assignments().stream().map(Schedule.Assignment::arrival).toList());
+    }
+
     private void addRoute(String from, String to, double time, double fuel, double capacity, double delay) {
         for (String id : List.of(from, to)) {
             if (graph.findLocation(id).isEmpty()) {
