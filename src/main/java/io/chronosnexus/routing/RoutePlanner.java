@@ -121,8 +121,24 @@ public final class RoutePlanner {
     private record Position(String location, boolean loaded) {
     }
 
-    private record Label(Position position, double hour, double fuel, double reliability,
-            Label previous, TravelLeg leg) {
+    private static final class Label {
+        final Position position;
+        final double hour;
+        final double fuel;
+        final double reliability;
+        final Label previous;
+        final TravelLeg leg;
+        boolean active = true;
+
+        Label(Position position, double hour, double fuel, double reliability, Label previous, TravelLeg leg) {
+            this.position = position;
+            this.hour = hour;
+            this.fuel = fuel;
+            this.reliability = reliability;
+            this.previous = previous;
+            this.leg = leg;
+        }
+
         boolean dominates(double otherHour, double otherFuel, double otherReliability) {
             return hour <= otherHour && fuel <= otherFuel && reliability >= otherReliability;
         }
@@ -138,38 +154,38 @@ public final class RoutePlanner {
         boolean startsLoaded = ship.location().equals(mission.from());
         var start = new Label(new Position(ship.location(), startsLoaded),
                 startsLoaded ? Math.max(ship.availableAt(), pickupHour) : ship.availableAt(), 0, ship.reliability(), null, null);
-        var queue = new PriorityQueue<>(Comparator.comparingDouble(Label::hour)
-                .thenComparingDouble(Label::fuel));
+        var queue = new PriorityQueue<>(Comparator.comparingDouble((Label label) -> label.hour)
+                .thenComparingDouble(label -> label.fuel));
         var labels = new HashMap<Position, List<Label>>();
         queue.add(start);
-        labels.put(start.position(), new ArrayList<>(List.of(start)));
+        labels.put(start.position, new ArrayList<>(List.of(start)));
         var reason = Schedule.Reason.NO_ROUTE_WITHIN_FUEL;
         while (!queue.isEmpty()) {
             var current = queue.remove();
             states++;
-            if (labels.get(current.position()).stream().noneMatch(label -> label == current)) {
+            if (!current.active) {
                 continue;
             }
-            boolean loaded = current.position().loaded();
-            if (loaded && current.position().location().equals(mission.to())) {
-                if (current.reliability() < mission.minimumReliability()) {
+            boolean loaded = current.position.loaded();
+            if (loaded && current.position.location().equals(mission.to())) {
+                if (current.reliability < mission.minimumReliability()) {
                     reason = Schedule.Reason.RELIABILITY;
                     continue;
                 }
-                if (current.hour() > mission.deadline()) {
+                if (current.hour > mission.deadline()) {
                     return new Attempt(null, Schedule.Reason.DEADLINE);
                 }
                 return new Attempt(assignment(mission, ship, current), null);
             }
             expanded++;
-            for (Route route : graph.outgoingRoutes(current.position().location())) {
+            for (Route route : graph.outgoingRoutes(current.position.location())) {
                 routeCandidates++;
-                double fuel = current.fuel() + route.fuelCost();
+                double fuel = current.fuel + route.fuelCost();
                 if (!route.available() || fuel > ship.fuel() || (loaded && mission.cargo() > route.capacity())) {
                     pruned++;
                     continue;
                 }
-                double departure = loaded ? loadedDeparture.applyAsDouble(route, current.hour()) : current.hour();
+                double departure = loaded ? loadedDeparture.applyAsDouble(route, current.hour) : current.hour;
                 double arrival = departure + (route.travelTime() + delayFactor * route.delayMargin()) / ship.speed();
                 if (!Double.isFinite(arrival)) {
                     pruned++;
@@ -177,7 +193,7 @@ public final class RoutePlanner {
                 }
                 var position = new Position(route.toId(), loaded || route.toId().equals(mission.from()));
                 double ready = !loaded && position.loaded() ? Math.max(arrival, pickupHour) : arrival;
-                double reliability = current.reliability() * route.reliability();
+                double reliability = current.reliability * route.reliability();
                 var candidates = labels.computeIfAbsent(position, key -> new ArrayList<>());
                 if (isDominated(candidates, ready, fuel, reliability)) {
                     pruned++;
@@ -185,7 +201,13 @@ public final class RoutePlanner {
                 }
                 var next = new Label(position, ready, fuel, reliability,
                         current, new TravelLeg(route, departure, arrival));
-                candidates.removeIf(label -> next.dominates(label.hour(), label.fuel(), label.reliability()));
+                candidates.removeIf(label -> {
+                    if (next.dominates(label.hour, label.fuel, label.reliability)) {
+                        label.active = false;
+                        return true;
+                    }
+                    return false;
+                });
                 candidates.add(next);
                 queue.add(next);
             }
@@ -205,13 +227,13 @@ public final class RoutePlanner {
     private static Schedule.Assignment assignment(Mission mission, Spacecraft ship, Label end) {
         var empty = new ArrayList<TravelLeg>();
         var delivery = new ArrayList<TravelLeg>();
-        for (Label label = end; label.previous() != null; label = label.previous()) {
-            (label.previous().position().loaded() ? delivery : empty).add(label.leg());
+        for (Label label = end; label.previous != null; label = label.previous) {
+            (label.previous.position.loaded() ? delivery : empty).add(label.leg);
         }
         Collections.reverse(empty);
         Collections.reverse(delivery);
-        double departure = delivery.isEmpty() ? end.hour() : delivery.get(0).departure();
-        return new Schedule.Assignment(mission, ship.id(), departure, end.hour(), end.fuel(), empty, delivery);
+        double departure = delivery.isEmpty() ? end.hour : delivery.get(0).departure();
+        return new Schedule.Assignment(mission, ship.id(), departure, end.hour, end.fuel, empty, delivery);
     }
 
     private static boolean keep(State next, List<State> candidates, boolean limitedFuel) {
