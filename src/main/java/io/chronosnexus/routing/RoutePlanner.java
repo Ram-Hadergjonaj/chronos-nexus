@@ -118,10 +118,7 @@ public final class RoutePlanner {
     public record Attempt(Schedule.Assignment assignment, Schedule.Reason reason) {
     }
 
-    private record Position(String location, boolean loaded) {
-    }
-
-    private record Label(Position position, double hour, double fuel, double reliability,
+    private record Label(String location, boolean loaded, double hour, double fuel, double reliability,
             Label previous, TravelLeg leg) {
         boolean dominates(double otherHour, double otherFuel, double otherReliability) {
             return hour <= otherHour && fuel <= otherFuel && reliability >= otherReliability;
@@ -136,22 +133,24 @@ public final class RoutePlanner {
     public Attempt missionRoute(Mission mission, Spacecraft ship, double delayFactor,
             ToDoubleBiFunction<Route, Double> loadedDeparture, double pickupHour) {
         boolean startsLoaded = ship.location().equals(mission.from());
-        var start = new Label(new Position(ship.location(), startsLoaded),
+        var start = new Label(ship.location(), startsLoaded,
                 startsLoaded ? Math.max(ship.availableAt(), pickupHour) : ship.availableAt(), 0, ship.reliability(), null, null);
         var queue = new PriorityQueue<>(Comparator.comparingDouble(Label::hour)
                 .thenComparingDouble(Label::fuel));
-        var labels = new HashMap<Position, List<Label>>();
+        var emptyLabels = new HashMap<String, List<Label>>();
+        var loadedLabels = new HashMap<String, List<Label>>();
         queue.add(start);
-        labels.put(start.position(), new ArrayList<>(List.of(start)));
+        (startsLoaded ? loadedLabels : emptyLabels).put(start.location(), new ArrayList<>(List.of(start)));
         var reason = Schedule.Reason.NO_ROUTE_WITHIN_FUEL;
         while (!queue.isEmpty()) {
             var current = queue.remove();
             states++;
-            if (labels.get(current.position()).stream().noneMatch(label -> label == current)) {
+            boolean loaded = current.loaded();
+            var labels = loaded ? loadedLabels : emptyLabels;
+            if (labels.get(current.location()).stream().noneMatch(label -> label == current)) {
                 continue;
             }
-            boolean loaded = current.position().loaded();
-            if (loaded && current.position().location().equals(mission.to())) {
+            if (loaded && current.location().equals(mission.to())) {
                 if (current.reliability() < mission.minimumReliability()) {
                     reason = Schedule.Reason.RELIABILITY;
                     continue;
@@ -162,7 +161,7 @@ public final class RoutePlanner {
                 return new Attempt(assignment(mission, ship, current), null);
             }
             expanded++;
-            for (Route route : graph.outgoingRoutes(current.position().location())) {
+            for (Route route : graph.outgoingRoutes(current.location())) {
                 routeCandidates++;
                 double fuel = current.fuel() + route.fuelCost();
                 if (!route.available() || fuel > ship.fuel() || (loaded && mission.cargo() > route.capacity())) {
@@ -175,15 +174,16 @@ public final class RoutePlanner {
                     pruned++;
                     continue;
                 }
-                var position = new Position(route.toId(), loaded || route.toId().equals(mission.from()));
-                double ready = !loaded && position.loaded() ? Math.max(arrival, pickupHour) : arrival;
+                boolean nextLoaded = loaded || route.toId().equals(mission.from());
+                double ready = !loaded && nextLoaded ? Math.max(arrival, pickupHour) : arrival;
                 double reliability = current.reliability() * route.reliability();
-                var candidates = labels.computeIfAbsent(position, key -> new ArrayList<>());
+                var nextLabels = nextLoaded ? loadedLabels : emptyLabels;
+                var candidates = nextLabels.computeIfAbsent(route.toId(), key -> new ArrayList<>());
                 if (isDominated(candidates, ready, fuel, reliability)) {
                     pruned++;
                     continue;
                 }
-                var next = new Label(position, ready, fuel, reliability,
+                var next = new Label(route.toId(), nextLoaded, ready, fuel, reliability,
                         current, new TravelLeg(route, departure, arrival));
                 candidates.removeIf(label -> next.dominates(label.hour(), label.fuel(), label.reliability()));
                 candidates.add(next);
@@ -206,7 +206,7 @@ public final class RoutePlanner {
         var empty = new ArrayList<TravelLeg>();
         var delivery = new ArrayList<TravelLeg>();
         for (Label label = end; label.previous() != null; label = label.previous()) {
-            (label.previous().position().loaded() ? delivery : empty).add(label.leg());
+            (label.previous().loaded() ? delivery : empty).add(label.leg());
         }
         Collections.reverse(empty);
         Collections.reverse(delivery);

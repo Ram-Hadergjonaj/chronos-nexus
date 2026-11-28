@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import io.chronosnexus.graph.GalaxyGraph;
 import io.chronosnexus.graph.Location;
 import io.chronosnexus.graph.Route;
+import io.chronosnexus.scheduling.Mission;
+import io.chronosnexus.scheduling.Spacecraft;
+import io.chronosnexus.scheduling.TravelLeg;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +26,20 @@ class RoutePlannerTest {
             graph.addLocation(new Location(id, Location.Kind.STATION, 0, 0, 0, null));
         }
         planner = new RoutePlanner(graph);
+    }
+
+    @Test
+    void canReturnToTheStartingLocationAfterPickup() {
+        var outward = route("AB", "A", "B", 1, true);
+        var homeward = route("BA", "B", "A", 2, true);
+        graph.addRoute(outward);
+        graph.addRoute(homeward);
+        var mission = new Mission("delivery", "B", "A", "food", 1, 10, 1, 0, 0);
+        var ship = new Spacecraft("ship", "A", 10, 10, 10, 1, 0, 1, 0);
+
+        var plan = planner.missionRoute(mission, ship, 0, (route, hour) -> hour, 4).assignment();
+        assertEquals(List.of(new TravelLeg(outward, 0, 1)), plan.repositioning());
+        assertEquals(List.of(new TravelLeg(homeward, 4, 6)), plan.delivery());
     }
 
     @Test
