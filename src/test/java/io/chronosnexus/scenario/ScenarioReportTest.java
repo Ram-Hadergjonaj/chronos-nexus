@@ -11,12 +11,27 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.chronosnexus.simulation.Simulation.Replanning;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScenarioReportTest {
     @TempDir
     Path temp;
+
+    @Test
+    void readsDistinctRouteNumbersThatShareACacheSlot() throws Exception {
+        Path path = temp.resolve("numbers.scenario");
+        Files.writeString(path, """
+                location|A|STATION|0|0|0
+                route|loop|A|A|STANDARD|10|98|10|0|1|1|true|-0.0
+                """);
+        var route = new ScenarioReader().read(path).graph().findRoute("loop").orElseThrow();
+        assertEquals(10.0, route.distance());
+        assertEquals(98.0, route.travelTime());
+        assertEquals(10.0, route.fuelCost());
+        assertEquals(-0.0, route.delayMargin());
+    }
 
     @Test
     void reportsReroutingAndTheExpectedScoreFromAnExternalScenario() throws Exception {

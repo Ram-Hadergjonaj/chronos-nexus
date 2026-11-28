@@ -63,6 +63,7 @@ public final class ScenarioReader {
             }
         }
 
+        var routeNumbers = new RouteNumbers();
         var fleet = new ArrayList<Spacecraft>();
         var missions = new ArrayList<Mission>();
         var facilities = new ArrayList<Facility>();
@@ -87,7 +88,7 @@ public final class ScenarioReader {
                             }
                         }
                         case "stock" -> requireLocation(graph, row.text(1));
-                        case "route" -> graph.addRoute(route(row));
+                        case "route" -> graph.addRoute(route(row, routeNumbers));
                         case "ship" -> {
                             var capabilities = row.capabilitiesAfter(9);
                             requireLocation(graph, row.text(2));
@@ -155,11 +156,27 @@ public final class ScenarioReader {
         return new Location(row.text(1), kind, row.number(3), row.number(4), row.number(5), data);
     }
 
-    private static Route route(Row row) {
+    private static Route route(Row row, RouteNumbers numbers) {
         row.requireFields(12);
         return new Route(row.text(1), row.text(2), row.text(3), Route.Kind.valueOf(row.text(4)),
-                row.number(5), row.number(6), row.number(7), row.number(8), row.number(9), row.number(10),
-                row.flag(11), row.number(12));
+                numbers.read(row, 5), numbers.read(row, 6), numbers.read(row, 7), numbers.read(row, 8),
+                numbers.read(row, 9), numbers.read(row, 10), row.flag(11), numbers.read(row, 12));
+    }
+
+    private static final class RouteNumbers {
+        private static final int SIZE = 256;
+        private final String[] tokens = new String[SIZE];
+        private final double[] values = new double[SIZE];
+
+        double read(Row row, int field) {
+            String token = row.text(field);
+            int slot = token.hashCode() & (SIZE - 1);
+            if (!token.equals(tokens[slot])) {
+                values[slot] = row.number(field);
+                tokens[slot] = token;
+            }
+            return values[slot];
+        }
     }
 
     private static void uniqueSetting(HashSet<String> settings, Row row, int fields) {
