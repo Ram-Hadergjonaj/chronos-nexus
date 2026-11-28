@@ -36,7 +36,7 @@ public final class MissionScheduler {
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet,
             List<Schedule.Assignment> retained) {
-        return schedule(missions, fleet, retained, assignment -> true, assignment -> { });
+        return scheduleWithStableChecks(missions, fleet, retained, assignment -> true, assignment -> { }, plan -> List.of());
     }
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
@@ -47,6 +47,19 @@ public final class MissionScheduler {
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
             Predicate<Schedule.Assignment> canReserveCargo, Consumer<Schedule.Assignment> reserveCargo,
             Function<Schedule.Assignment, List<Double>> pickupHours) {
+        return schedule(missions, fleet, retained, canReserveCargo, reserveCargo, pickupHours, false);
+    }
+
+    // Candidate checks must give the same answer regardless of the order of spacecraft.
+    public Schedule scheduleWithStableChecks(List<Mission> missions, List<Spacecraft> fleet,
+            List<Schedule.Assignment> retained, Predicate<Schedule.Assignment> canReserveCargo,
+            Consumer<Schedule.Assignment> reserveCargo, Function<Schedule.Assignment, List<Double>> pickupHours) {
+        return schedule(missions, fleet, retained, canReserveCargo, reserveCargo, pickupHours, true);
+    }
+
+    private Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
+            Predicate<Schedule.Assignment> canReserveCargo, Consumer<Schedule.Assignment> reserveCargo,
+            Function<Schedule.Assignment, List<Double>> pickupHours, boolean preferEarliest) {
         var ordered = new ArrayList<>(missions);
         ordered.sort(Comparator.comparingInt(Mission::priority).reversed()
                 .thenComparingDouble(Mission::deadline)
@@ -73,7 +86,20 @@ public final class MissionScheduler {
             Schedule.Assignment best = null;
             Spacecraft chosen = null;
             Reason reason = Reason.NO_SPACECRAFT;
-            for (Spacecraft ship : ships.values()) {
+            var preferred = preferEarliest && ships.size() > 1 ? mostPromising(mission, ships.values()) : null;
+            var remaining = ships.values().iterator();
+            Spacecraft first = preferred;
+            while (first != null || remaining.hasNext()) {
+                Spacecraft ship;
+                if (first != null) {
+                    ship = first;
+                    first = null;
+                } else {
+                    ship = remaining.next();
+                    if (ship == preferred) {
+                        continue;
+                    }
+                }
                 if (best != null && !better(routes.earliestPossibleArrival(mission, ship), ship, best, chosen)) {
                     continue;
                 }
@@ -97,6 +123,23 @@ public final class MissionScheduler {
             ships.put(chosen.id(), afterMission(chosen, best));
         }
         return new Schedule(assigned, deferred);
+    }
+
+    private Spacecraft mostPromising(Mission mission, Iterable<Spacecraft> fleet) {
+        Spacecraft first = null;
+        double earliest = Double.POSITIVE_INFINITY;
+        for (Spacecraft ship : fleet) {
+            if (mission.cargo() > ship.cargoCapacity()
+                    || !ship.capabilities().containsAll(mission.requiredCapabilities())) {
+                continue;
+            }
+            double arrival = routes.earliestPossibleArrival(mission, ship);
+            if (first == null || better(arrival, ship, earliest, first)) {
+                first = ship;
+                earliest = arrival;
+            }
+        }
+        return first;
     }
 
     private Attempt tryMission(Mission mission, Spacecraft ship, RouteCalendar calendar,
@@ -125,7 +168,11 @@ public final class MissionScheduler {
 
     private static boolean better(double arrival, Spacecraft ship,
             Schedule.Assignment second, Spacecraft other) {
-        int time = Double.compare(arrival, second.arrival());
+        return better(arrival, ship, second.arrival(), other);
+    }
+
+    private static boolean better(double arrival, Spacecraft ship, double otherArrival, Spacecraft other) {
+        int time = Double.compare(arrival, otherArrival);
         if (time != 0) {
             return time < 0;
         }
