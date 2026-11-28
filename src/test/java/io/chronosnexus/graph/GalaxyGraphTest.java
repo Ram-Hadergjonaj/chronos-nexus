@@ -56,6 +56,28 @@ class GalaxyGraphTest {
     }
 
     @Test
+    void outgoingSnapshotsKeepTheirOrderAndAvailabilityAfterUpdates() {
+        var empty = graph.outgoingRoutes("A");
+        var first = route("AB", "A", "B", Route.Kind.STANDARD);
+        var second = route("W", "A", "B", Route.Kind.WORMHOLE);
+        graph.addRoute(first);
+        var one = graph.outgoingRoutes("A");
+        graph.addRoute(second);
+        var both = graph.outgoingRoutes("A");
+        graph.setRouteAvailable("AB", false);
+        var blocked = graph.outgoingRoutes("A");
+        graph.setRouteAvailable("AB", true);
+
+        assertEquals(List.of(), empty);
+        assertEquals(List.of(first), one);
+        assertEquals(List.of(first, second), both);
+        assertEquals(List.of(first.withAvailability(false), second), blocked);
+        assertEquals(both, graph.outgoingRoutes("A"));
+        assertThrows(UnsupportedOperationException.class, () -> both.remove(0));
+        assertThrows(NoSuchElementException.class, () -> graph.outgoingRoutes(null));
+    }
+
+    @Test
     void rejectsDuplicatesAndUnknownEndpointsWithoutAddingRoutes() {
         var ab = route("AB", "A", "B", Route.Kind.STANDARD);
         graph.addRoute(ab);

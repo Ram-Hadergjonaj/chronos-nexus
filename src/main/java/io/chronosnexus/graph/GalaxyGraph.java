@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class GalaxyGraph {
     private final Map<String, Location> locations = new HashMap<>();
     private final Map<String, List<String>> outgoingRouteIds = new HashMap<>();
+    private final Map<String, List<Route>> outgoingSnapshots = new ConcurrentHashMap<>();
     private final Map<String, Route> routes = new HashMap<>();
 
     private double minimumTravelTime = Double.POSITIVE_INFINITY;
@@ -34,6 +36,7 @@ public final class GalaxyGraph {
             throw new IllegalArgumentException("Duplicate route ID: " + route.id());
         }
         outgoing.add(route.id());
+        outgoingSnapshots.remove(route.fromId());
         minimumTravelTime = Math.min(minimumTravelTime, route.travelTime());
     }
 
@@ -46,11 +49,17 @@ public final class GalaxyGraph {
     }
 
     public List<Route> outgoingRoutes(String locationId) {
+        if (locationId != null) {
+            var snapshot = outgoingSnapshots.get(locationId);
+            if (snapshot != null) {
+                return snapshot;
+            }
+        }
         var outgoing = outgoingRouteIds.get(locationId);
         if (outgoing == null) {
             throw new NoSuchElementException("Unknown location: " + locationId);
         }
-        return outgoing.stream().map(routes::get).toList();
+        return outgoingSnapshots.computeIfAbsent(locationId, id -> outgoing.stream().map(routes::get).toList());
     }
 
     public void setRouteAvailable(String routeId, boolean available) {
@@ -59,5 +68,6 @@ public final class GalaxyGraph {
             throw new NoSuchElementException("Unknown route: " + routeId);
         }
         routes.put(routeId, route.withAvailability(available));
+        outgoingSnapshots.remove(route.fromId());
     }
 }
