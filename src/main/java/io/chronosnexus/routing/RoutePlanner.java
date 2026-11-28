@@ -123,8 +123,8 @@ public final class RoutePlanner {
 
     private record Label(Position position, double hour, double fuel, double reliability,
             Label previous, TravelLeg leg) {
-        boolean dominates(Label other) {
-            return hour <= other.hour && fuel <= other.fuel && reliability >= other.reliability;
+        boolean dominates(double otherHour, double otherFuel, double otherReliability) {
+            return hour <= otherHour && fuel <= otherFuel && reliability >= otherReliability;
         }
     }
 
@@ -177,19 +177,29 @@ public final class RoutePlanner {
                 }
                 var position = new Position(route.toId(), loaded || route.toId().equals(mission.from()));
                 double ready = !loaded && position.loaded() ? Math.max(arrival, pickupHour) : arrival;
-                var next = new Label(position, ready, fuel, current.reliability() * route.reliability(),
-                        current, new TravelLeg(route, departure, arrival));
+                double reliability = current.reliability() * route.reliability();
                 var candidates = labels.computeIfAbsent(position, key -> new ArrayList<>());
-                if (candidates.stream().anyMatch(label -> label.dominates(next))) {
+                if (isDominated(candidates, ready, fuel, reliability)) {
                     pruned++;
                     continue;
                 }
-                candidates.removeIf(next::dominates);
+                var next = new Label(position, ready, fuel, reliability,
+                        current, new TravelLeg(route, departure, arrival));
+                candidates.removeIf(label -> next.dominates(label.hour(), label.fuel(), label.reliability()));
                 candidates.add(next);
                 queue.add(next);
             }
         }
         return new Attempt(null, reason);
+    }
+
+    private static boolean isDominated(List<Label> candidates, double hour, double fuel, double reliability) {
+        for (int i = 0; i < candidates.size(); i++) {
+            if (candidates.get(i).dominates(hour, fuel, reliability)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Schedule.Assignment assignment(Mission mission, Spacecraft ship, Label end) {
