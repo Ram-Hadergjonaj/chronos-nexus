@@ -3,6 +3,9 @@ package io.chronosnexus.scheduling;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -79,6 +82,8 @@ public final class MissionScheduler {
         }
         var assigned = new ArrayList<Schedule.Assignment>();
         var deferred = new ArrayList<Schedule.Deferred>();
+        Map<Requirements, List<String>> eligibleByRequirements = new HashMap<>();
+        int slots = preferEarliest && ships.size() > 1 ? ships.size() : 0;
         for (Mission mission : ordered) {
             if (!ids.add(mission.id())) {
                 throw new IllegalArgumentException("Duplicate mission: " + mission.id());
@@ -86,7 +91,17 @@ public final class MissionScheduler {
             Schedule.Assignment best = null;
             Spacecraft chosen = null;
             Reason reason = Reason.NO_SPACECRAFT;
-            var preferred = preferEarliest && ships.size() > 1 ? mostPromising(mission, ships.values()) : null;
+            Requirements requirements = null;
+            List<String> known = null;
+            List<String> discovered = null;
+            if (slots > 0 || !eligibleByRequirements.isEmpty()) {
+                requirements = new Requirements(mission.cargo(), mission.requiredCapabilities());
+                known = eligibleByRequirements.get(requirements);
+                if (known == null && slots > 0) {
+                    discovered = new ArrayList<>();
+                }
+            }
+            var preferred = known != null && known.size() > 1 ? mostPromising(mission, known, ships) : null;
             var remaining = ships.values().iterator();
             Spacecraft first = preferred;
             while (first != null || remaining.hasNext()) {
@@ -96,6 +111,10 @@ public final class MissionScheduler {
                     first = null;
                 } else {
                     ship = remaining.next();
+                    if (discovered != null && mission.cargo() <= ship.cargoCapacity()
+                            && ship.capabilities().containsAll(mission.requiredCapabilities())) {
+                        discovered.add(ship.id());
+                    }
                     if (ship == preferred) {
                         continue;
                     }
@@ -113,6 +132,16 @@ public final class MissionScheduler {
                     chosen = ship;
                 }
             }
+            if (discovered != null) {
+                // Bound stored memberships and empty lists together by the fleet size.
+                int needed = Math.max(1, discovered.size());
+                if (needed <= slots) {
+                    eligibleByRequirements.put(requirements, discovered);
+                    slots -= needed;
+                } else {
+                    slots = 0;
+                }
+            }
             if (best == null) {
                 deferred.add(new Schedule.Deferred(mission, reason));
                 continue;
@@ -125,14 +154,13 @@ public final class MissionScheduler {
         return new Schedule(assigned, deferred);
     }
 
-    private Spacecraft mostPromising(Mission mission, Iterable<Spacecraft> fleet) {
+    private record Requirements(double cargo, Set<String> capabilities) {}
+
+    private Spacecraft mostPromising(Mission mission, List<String> eligible, Map<String, Spacecraft> ships) {
         Spacecraft first = null;
         double earliest = Double.POSITIVE_INFINITY;
-        for (Spacecraft ship : fleet) {
-            if (mission.cargo() > ship.cargoCapacity()
-                    || !ship.capabilities().containsAll(mission.requiredCapabilities())) {
-                continue;
-            }
+        for (String id : eligible) {
+            Spacecraft ship = ships.get(id);
             double arrival = routes.earliestPossibleArrival(mission, ship);
             if (first == null || better(arrival, ship, earliest, first)) {
                 first = ship;
