@@ -36,7 +36,7 @@ public final class MissionScheduler {
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet,
             List<Schedule.Assignment> retained) {
-        return schedule(missions, fleet, retained, assignment -> true, assignment -> { });
+        return scheduleWithStableChecks(missions, fleet, retained, assignment -> true, assignment -> { }, plan -> List.of());
     }
 
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
@@ -47,6 +47,19 @@ public final class MissionScheduler {
     public Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
             Predicate<Schedule.Assignment> canReserveCargo, Consumer<Schedule.Assignment> reserveCargo,
             Function<Schedule.Assignment, List<Double>> pickupHours) {
+        return schedule(missions, fleet, retained, canReserveCargo, reserveCargo, pickupHours, false);
+    }
+
+    // Candidate checks must give the same answer regardless of the order of spacecraft.
+    public Schedule scheduleWithStableChecks(List<Mission> missions, List<Spacecraft> fleet,
+            List<Schedule.Assignment> retained, Predicate<Schedule.Assignment> canReserveCargo,
+            Consumer<Schedule.Assignment> reserveCargo, Function<Schedule.Assignment, List<Double>> pickupHours) {
+        return schedule(missions, fleet, retained, canReserveCargo, reserveCargo, pickupHours, true);
+    }
+
+    private Schedule schedule(List<Mission> missions, List<Spacecraft> fleet, List<Schedule.Assignment> retained,
+            Predicate<Schedule.Assignment> canReserveCargo, Consumer<Schedule.Assignment> reserveCargo,
+            Function<Schedule.Assignment, List<Double>> pickupHours, boolean pairwise) {
         var ordered = new ArrayList<>(missions);
         ordered.sort(Comparator.comparingInt(Mission::priority).reversed()
                 .thenComparingDouble(Mission::deadline)
@@ -70,25 +83,28 @@ public final class MissionScheduler {
             if (!ids.add(mission.id())) {
                 throw new IllegalArgumentException("Duplicate mission: " + mission.id());
             }
-            Schedule.Assignment best = null;
-            Spacecraft chosen = null;
-            Reason reason = Reason.NO_SPACECRAFT;
+            var choice = new Choice(mission, calendar, canReserveCargo, pickupHours);
+            Spacecraft pending = null;
             for (Spacecraft ship : ships.values()) {
-                if (best != null && !better(routes.earliestPossibleArrival(mission, ship), ship, best, chosen)) {
-                    continue;
-                }
-                var attempt = tryMission(mission, ship, calendar, canReserveCargo, pickupHours);
-                if (attempt.assignment() == null) {
-                    if (attempt.reason().compareTo(reason) > 0) {
-                        reason = attempt.reason();
-                    }
-                } else if (best == null || better(attempt.assignment().arrival(), ship, best, chosen)) {
-                    best = attempt.assignment();
-                    chosen = ship;
+                Reason unavailable = qualification(mission, ship);
+                if (unavailable != null) {
+                    choice.reject(unavailable);
+                } else if (!pairwise) {
+                    choice.consider(ship);
+                } else if (pending == null) {
+                    pending = ship;
+                } else {
+                    choice.considerPair(pending, ship);
+                    pending = null;
                 }
             }
+            if (pending != null) {
+                choice.consider(pending);
+            }
+            var best = choice.best;
+            var chosen = choice.chosen;
             if (best == null) {
-                deferred.add(new Schedule.Deferred(mission, reason));
+                deferred.add(new Schedule.Deferred(mission, choice.reason));
                 continue;
             }
             reserveCargo.accept(best);
@@ -99,14 +115,68 @@ public final class MissionScheduler {
         return new Schedule(assigned, deferred);
     }
 
+    private static Reason qualification(Mission mission, Spacecraft ship) {
+        if (!ship.capabilities().containsAll(mission.requiredCapabilities())) {
+            return Reason.CAPABILITY;
+        }
+        return mission.cargo() > ship.cargoCapacity() ? Reason.CARGO_CAPACITY : null;
+    }
+
+    private final class Choice {
+        private final Mission mission;
+        private final RouteCalendar calendar;
+        private final Predicate<Schedule.Assignment> canReserveCargo;
+        private final Function<Schedule.Assignment, List<Double>> pickupHours;
+        private Schedule.Assignment best;
+        private Spacecraft chosen;
+        private Reason reason = Reason.NO_SPACECRAFT;
+
+        Choice(Mission mission, RouteCalendar calendar, Predicate<Schedule.Assignment> canReserveCargo,
+                Function<Schedule.Assignment, List<Double>> pickupHours) {
+            this.mission = mission;
+            this.calendar = calendar;
+            this.canReserveCargo = canReserveCargo;
+            this.pickupHours = pickupHours;
+        }
+
+        void considerPair(Spacecraft a, Spacecraft b) {
+            double aBound = routes.earliestPossibleArrival(mission, a);
+            double bBound = routes.earliestPossibleArrival(mission, b);
+            if (better(bBound, b, aBound, a)) {
+                consider(b, bBound);
+                consider(a, aBound);
+            } else {
+                consider(a, aBound);
+                consider(b, bBound);
+            }
+        }
+
+        void consider(Spacecraft ship) {
+            consider(ship, best == null ? 0 : routes.earliestPossibleArrival(mission, ship));
+        }
+
+        void consider(Spacecraft ship, double bound) {
+            if (best != null && !better(bound, ship, best.arrival(), chosen)) {
+                return;
+            }
+            var attempt = tryMission(mission, ship, calendar, canReserveCargo, pickupHours);
+            if (attempt.assignment() == null) {
+                reject(attempt.reason());
+            } else if (best == null || better(attempt.assignment().arrival(), ship, best.arrival(), chosen)) {
+                best = attempt.assignment();
+                chosen = ship;
+            }
+        }
+
+        void reject(Reason failure) {
+            if (failure.compareTo(reason) > 0) {
+                reason = failure;
+            }
+        }
+    }
+
     private Attempt tryMission(Mission mission, Spacecraft ship, RouteCalendar calendar,
             Predicate<Schedule.Assignment> canReserveCargo, Function<Schedule.Assignment, List<Double>> pickupHours) {
-        if (!ship.capabilities().containsAll(mission.requiredCapabilities())) {
-            return new Attempt(null, Reason.CAPABILITY);
-        }
-        if (mission.cargo() > ship.cargoCapacity()) {
-            return new Attempt(null, Reason.CARGO_CAPACITY);
-        }
         ToDoubleBiFunction<Route, Double> departure = (route, hour) -> calendar.nextDeparture(
                 route.id(), hour, (route.travelTime() + delayFactor * route.delayMargin()) / ship.speed(),
                 route.capacity(), mission.cargo());
@@ -124,8 +194,8 @@ public final class MissionScheduler {
     }
 
     private static boolean better(double arrival, Spacecraft ship,
-            Schedule.Assignment second, Spacecraft other) {
-        int time = Double.compare(arrival, second.arrival());
+            double otherArrival, Spacecraft other) {
+        int time = Double.compare(arrival, otherArrival);
         if (time != 0) {
             return time < 0;
         }
