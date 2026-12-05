@@ -1,0 +1,14 @@
+location|O|PLANET|0|0|0|100|1|1|1
+location|X|PLANET|1|0|0|100|1|1|1
+location|Y|PLANET|0|1|0|100|1|1|1
+route|OX|O|X|STANDARD|1|4|1|0|10|1|true|0
+route|XO|X|O|STANDARD|1|4|1|0|10|1|true|0
+route|OY|O|Y|STANDARD|1|4|1|0|10|1|true|0
+stock|O|food|10|0|0|1|20
+stock|X|food|0|0|0|0|20
+stock|Y|food|0|0|0|0|20
+ship|A|O|8|10|10|2|1|1|1
+ship|B|O|4|10|10|1|1|1|1
+mission|first|O|X|food|4|6|2|1|0
+mission|second|O|Y|food|8|4|1|1|0
+settings|0|0|1
