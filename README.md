@@ -221,7 +221,7 @@ for n in (8, 10, 12):
 
         for i in range(n + 2):
             row("location", f"P{i}", "STATION", i, 0, 0)
-        for i in range$n$:
+        for i in range(n):
             step = 2**i
             row("route", f"fast{i}", f"P{i}", f"P{i+1}", "STANDARD",
                 1, 1, step, 0, 10, 1, "true", 0)
