@@ -90,6 +90,10 @@ final class Inventory {
     }
 
     void advance(double hour, boolean inclusive) {
+        advance(hour, inclusive, id -> { });
+    }
+
+    void advance(double hour, boolean inclusive, java.util.function.Consumer<String> onCompleted) {
         while (!pending.isEmpty()) {
             var move = pending.first();
             if (move.hour() > hour || (move.hour() == hour && !inclusive && !move.boundaryArrival())) {
@@ -106,6 +110,7 @@ final class Inventory {
                 delivered += accepted;
                 if (accepted > 0 && accepted >= move.amount() - 1e-9) {
                     deliveredMissions++;
+                    onCompleted.accept(move.missionId());
                 }
                 transfers.remove(move.missionId());
                 inTransit.remove(move.missionId());

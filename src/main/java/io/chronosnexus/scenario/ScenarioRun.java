@@ -45,6 +45,11 @@ record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
                 new SupplyPlanner(routes, profile, scenario.resourceImportance()))
                 .run(scenario.missions(), scenario.fleet(), ScenarioEvents.withConstruction(scenario, construction), mode, scenario.stocks(), horizon);
 
+        return evaluate(scenario, construction, simulation, routes.searchStats(), horizon, start);
+    }
+
+    static ScenarioRun evaluate(Scenario scenario, ConstructionPlan construction, SimulationResult simulation,
+            RoutePlanner.SearchStats search, double horizon, long start) {
         var operatingCost = new HashMap<String, Double>();
         scenario.fleet().forEach(ship -> operatingCost.put(ship.id(), ship.operatingCost()));
         double distance = 0;
@@ -90,7 +95,7 @@ record ScenarioRun(ConstructionPlan construction, SimulationResult simulation,
             }
         }
         var resources = ResourceReport.from(scenario, simulation.cargo(), construction);
-        var search = routes.searchStats();
+
         var weights = scenario.scoreWeights();
         double score = weights.survival() * resources.survival() + weights.security() * resources.security()
                 + weights.development() * construction.totalValue()
