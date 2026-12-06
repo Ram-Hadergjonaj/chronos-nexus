@@ -311,4 +311,8 @@ Meta-optimization dhe algoritmi hibrid përshkruhen si **Advanced Challenges** n
 
 Knapsack jep zgjidhje ekzakte për objektet e ndërtimit që modeli i konsideron të pavarura. Furnizimi dhe orari janë heuristika. Rasti me dy anije tregon se një zgjedhje Greedy mund të humbë një mision, edhe kur të dy misionet janë të realizueshme bashkë. Erdhjet e stokut, pritja dhe kufizimet e flotës kontrollohen në simulim. Në skenarë të fshehtë, grumbullimi i shumë etiketave të padominuara dhe rihapja e një rruge të rëndësishme mund të rrisin ndjeshëm punën. Benchmarks të integruar ushtrojnë mbylljen dhe rihapjen. Humbja e anijes, ndryshimi i prodhimit dhe urgjencat mbulohen nga teste të fokusuara. Prova me fronte të padominuara mbulon deri në 12 nivele. Madhësitë më të mëdha të së njëjtës familje dhe ngarkesat e fshehta mbeten të paverifikuara.
 
+Kur përfundon një ndërtim, ndikimi i tij në resurse ndahet në mënyrë të barabartë mes depove ekzistuese joenergjetike të atij lokacioni. Nëse aty ka depo energjie, ndikimi i veçantë në energji zbatohet i plotë në normën e saj të prodhimit. Ndërtimi nuk krijon depo të reja.
+
+Pas çdo misioni, anija e bart karburantin e mbetur në caktimin pasues. Simulimi nuk modelon rimbushjen e karburantit.
+
 Për rastet e matura, v1.3 ruajti misionet, ngarkesën dhe numëruesit e v1.2, duke ulur alokimet gjatë simulimit. Në Extreme rajonal matjet treguan më pak gjendje me LOCAL dhe më pak kohë mesatare për ngjarje. Në ngarkesat ku kufiri i Tentativës 18 s'gjeti punë për t'u prerë, enumerimi dhe B&B vizituan të njëjtin numër prefiksesh.
