@@ -316,3 +316,11 @@ Kur përfundon një ndërtim, ndikimi i tij në resurse ndahet në mënyrë të 
 Pas çdo misioni, anija e bart karburantin e mbetur në caktimin pasues. Simulimi nuk modelon rimbushjen e karburantit.
 
 Për rastet e matura, v1.3 ruajti misionet, ngarkesën dhe numëruesit e v1.2, duke ulur alokimet gjatë simulimit. Në Extreme rajonal matjet treguan më pak gjendje me LOCAL dhe më pak kohë mesatare për ngjarje. Në ngarkesat ku kufiri i Tentativës 18 s'gjeti punë për t'u prerë, enumerimi dhe B&B vizituan të njëjtin numër prefiksesh.
+
+---
+
+## Autor i projektit
+
+**Ramë Hadergjonaj**<br>
+Inxhinieri Kompjuterike dhe Softuerike (IKS)<br>
+Projekt për lëndën *Dizajni dhe Analiza e Algoritmeve*
